@@ -68,6 +68,10 @@ class Violation:
 class ValidationReport:
     violations: Tuple[Violation, ...]
     num_states: int
+    # Non-transient findings already present in the standing state before the
+    # plan was applied (baseline="standing" only). Informational: they never
+    # make `ok` false, because the plan did not cause them.
+    pre_existing: Tuple[Violation, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -323,6 +327,9 @@ def recompute_if_possible(model: NetworkModel, store: QoTResultStore) -> None:
             pass
 
 
+_BASELINES = ("absolute", "standing")
+
+
 def validate_plan(
     model: NetworkModel,
     plan: Plan,
@@ -331,12 +338,23 @@ def validate_plan(
     basis: str = "physical",
     level: str = "link",
     dropped_tolerance_gbps: float = 0.0,
+    baseline: str = "absolute",
 ) -> ValidationReport:
     """Replay `plan` on a clone of `model`, recompute QoT after each op, and
     collect typed violations at every intermediate state. A finding present at a
     non-final state but absent at the final state is tagged transient (the
     make-before-break window). Ground truth (`model`) is never mutated.
+
+    `baseline="absolute"` (default): every violation counts against the plan,
+    exactly as before. `baseline="standing"`: findings already present in the
+    UNTOUCHED clone (a pre-existing dark protection leg, already-dropped
+    traffic, etc.) are moved to `pre_existing` instead of `violations`, so a
+    plan is judged only on what it makes worse -- never on damage that
+    predates it. Transient findings are always judged against `violations`
+    regardless of baseline (they are plan-created by definition).
     """
+    if baseline not in _BASELINES:
+        raise ValueError(f"baseline must be one of {_BASELINES}, got {baseline!r}")
     work = model.clone()
 
     # Every finding type state_findings is capable of returning, so the loop
@@ -373,8 +391,31 @@ def validate_plan(
                 + _protection_viability_findings(m)
                 + _protection_oversubscription_findings(m))
 
+    # baseline="standing": audit the UNTOUCHED clone (before any op is
+    # applied) and remember which (type, asset_id) keys it already reports.
+    # Any non-transient violation matching one of these keys after the plan
+    # is replayed predates the plan and is moved to `pre_existing` below --
+    # the plan is judged only on what it makes worse. Must run here, before
+    # `work` is mutated by the per-op loop.
+    standing_pre_state: List[_Finding] = []
+    standing_endpoint: List[_Finding] = []
+    standing_keys: set = set()
+    if baseline == "standing":
+        standing_pre_state, _ = state_findings(work)
+        standing_endpoint = endpoint_findings(work)
+        standing_keys = {(t, a) for (t, a, _) in standing_pre_state + standing_endpoint}
+
     if not plan.ops:
         # Validate the standing state (e.g. a fresh disjointness / protection audit).
+        if baseline == "standing":
+            # The empty plan changes nothing, so its own findings ARE the
+            # standing audit above (same untouched `work`) -- reuse it rather
+            # than recomputing, and everything found predates "the plan"
+            # (there are no ops), so it is all pre_existing, not violations.
+            findings = standing_pre_state + standing_endpoint
+            pre_existing = [Violation(t, 0, a, False, d) for (t, a, d) in findings]
+            return ValidationReport(violations=(), num_states=1,
+                                    pre_existing=tuple(pre_existing))
         state, _checked = state_findings(work)
         findings = state + endpoint_findings(work)
         violations = [Violation(t, 0, a, False, d) for (t, a, d) in findings]
@@ -420,5 +461,16 @@ def validate_plan(
     # collapse and protection-path viability / oversubscription.
     for (t, a, d) in endpoint_findings(work):
         violations.append(Violation(t, final_index, a, False, d))
+
+    if baseline == "standing":
+        kept: List[Violation] = []
+        pre_existing: List[Violation] = []
+        for v in violations:
+            if not v.transient and (v.type, v.asset_id) in standing_keys:
+                pre_existing.append(v)
+            else:
+                kept.append(v)
+        return ValidationReport(violations=tuple(kept), num_states=len(per_state),
+                                pre_existing=tuple(pre_existing))
 
     return ValidationReport(violations=tuple(violations), num_states=len(per_state))

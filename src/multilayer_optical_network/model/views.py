@@ -392,11 +392,14 @@ def validation_report_dict(report) -> Dict[str, Any]:
     nested "detail" -- matching violations.py's discriminated-union Pydantic
     models field-for-field (see tests/model/test_views.py's cross-validation
     regression test, which feeds this function's output through those models'
-    model_validate and asserts it succeeds)."""
+    model_validate and asserts it succeeds). `pre_existing` (baseline=
+    "standing" only; empty otherwise) is flattened the same way as
+    `violations` -- same shape, never counted against `ok`."""
     return {
         "ok": report.ok,
         "num_states": report.num_states,
         "violations": [_violation_dict(v) for v in report.violations],
+        "pre_existing": [_violation_dict(v) for v in report.pre_existing],
     }
 
 

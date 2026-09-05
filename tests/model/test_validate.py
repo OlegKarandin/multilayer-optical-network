@@ -320,6 +320,47 @@ def test_final_state_spectrum_clash_does_not_mistag_persistent_mode_infeasible()
     assert clash and all(v.state_index == final_index for v in clash)
 
 
+def _protected_with_dark_protection():
+    """rA-rB working on lpAB (up) and protection on lpAB2 (dark, margin -inf),
+    plus an unrelated spare span A<->C so a plan has something to do."""
+    m = _ip_over_optical(demand=300.0)
+    add_bidir_span(m, "A", "B", "omsAB2")
+    m.add_lightpath(Lightpath(id="lpAB2", oms_sequence=("omsAB2",), mode_id="400G",
+                              center_freq_hz=193.5e12))
+    m.add_ip_link(IPLink(id="ipAB2", a_router="rA", z_router="rB", lightpath_id="lpAB2"))
+    m._services["svc"] = replace(m.get_service("svc"), protection_path=("ipAB2",))
+    m.set_qot_state("lpAB2", QoTState(gsnr_db=0.0, osnr_db=0.0, margin_db=float("-inf")))
+    return m
+
+
+def test_standing_baseline_suppresses_pre_existing_findings():
+    m = _protected_with_dark_protection()
+    plan = Plan(ops=(SetModulationFormat(lightpath_id="lpAB", mode_id="400G"),))  # no-op op
+    absolute = validate_plan(m, plan, store=_store())
+    assert ViolationType.PROTECTION_NOT_VIABLE in {v.type for v in absolute.violations}
+    standing = validate_plan(m, plan, store=_store(), baseline="standing")
+    assert standing.ok
+    # lpAB2 being dark trips BOTH the service-level PROTECTION_NOT_VIABLE and
+    # (on lpAB2 itself) MODE_INFEASIBLE -- both predate the plan, so both must
+    # land in pre_existing, not just the one the fixture's docstring names.
+    assert {v.type for v in standing.pre_existing} == {
+        ViolationType.PROTECTION_NOT_VIABLE, ViolationType.MODE_INFEASIBLE,
+    }
+
+
+def test_standing_baseline_still_reports_new_findings():
+    m = _ip_over_optical(demand=300.0)
+    plan = Plan(ops=(TeardownLightpath(lightpath_id="lpAB"),))
+    report = validate_plan(m, plan, store=_store(), baseline="standing")
+    assert ViolationType.DROPPED_TRAFFIC in {v.type for v in report.violations}
+    assert report.pre_existing == ()
+
+
+def test_unknown_baseline_is_rejected():
+    with pytest.raises(ValueError):
+        validate_plan(_ip_over_optical(), Plan(ops=()), store=_store(), baseline="nope")
+
+
 def test_recompute_failure_does_not_escape_validate_plan(monkeypatch):
     # Regression: recompute_if_possible must swallow an adapter/GNPy exception
     # rather than let it propagate out of validate_plan. Before the fix, this

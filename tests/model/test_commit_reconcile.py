@@ -1,8 +1,11 @@
 from multilayer_optical_network.model.assets import Lightpath
-from multilayer_optical_network.model.ip_assets import IPLink, Router
+from multilayer_optical_network.model.ip_assets import IPLink, Router, Service
+from multilayer_optical_network.model.qot import QoTState
 from multilayer_optical_network.model.qot_results import QoTResultStore
 from multilayer_optical_network.model.snapshots import SnapshotStore
-from multilayer_optical_network.model.plan import Plan, ProvisionLightpath, TeardownLightpath
+from multilayer_optical_network.model.plan import (
+    Plan, ProvisionLightpath, SetModulationFormat, TeardownLightpath,
+)
 from multilayer_optical_network.model.commit import commit_plan, reconcile
 from multilayer_optical_network.testing import new_model, add_bidir_span
 
@@ -94,6 +97,47 @@ def test_partial_commit_then_reconcile_surfaces_drift():
     drifted = {(d.registry, d.asset_id) for d in drift.drift}
     assert ("lightpaths", "lpY") in drifted
     assert ("ip_links", "ipY") in drifted
+
+
+def _protected_with_dark_protection_commit():
+    """rA-rB working on lpAB (up) and protection on lpAB2 (dark, margin
+    -inf) -- same shape as test_validate.py's _protected_with_dark_protection,
+    built directly against SnapshotStore's fixture idiom in this file."""
+    m = new_model()
+    add_bidir_span(m, "A", "B", "omsAB")
+    add_bidir_span(m, "A", "B", "omsAB2")
+    m.add_router(Router(id="rA", site="A"))
+    m.add_router(Router(id="rB", site="B"))
+    m.add_lightpath(Lightpath(id="lpAB", oms_sequence=("omsAB",), mode_id="400G",
+                              center_freq_hz=193.4e12))
+    m.add_ip_link(IPLink(id="ipAB", a_router="rA", z_router="rB", lightpath_id="lpAB"))
+    m.add_lightpath(Lightpath(id="lpAB2", oms_sequence=("omsAB2",), mode_id="400G",
+                              center_freq_hz=193.5e12))
+    m.add_ip_link(IPLink(id="ipAB2", a_router="rA", z_router="rB", lightpath_id="lpAB2"))
+    m.add_service(Service(id="svc", src_router="rA", dst_router="rB",
+                          demand_gbps=300.0, working_path=("ipAB",),
+                          protection_path=("ipAB2",)))
+    m.set_qot_state("lpAB", QoTState(gsnr_db=12.0, osnr_db=22.0, margin_db=2.0))
+    m.set_qot_state("lpAB2", QoTState(gsnr_db=0.0, osnr_db=0.0, margin_db=float("-inf")))
+    return m
+
+
+def test_commit_plan_standing_baseline_admits_plan_blocked_only_by_pre_existing_damage():
+    # A no-op plan is rejected under the default (absolute) baseline because
+    # svc's protection leg is already dark -- damage the plan itself didn't
+    # cause. baseline="standing" must not hold that against the plan.
+    store = SnapshotStore(_protected_with_dark_protection_commit())
+    results = QoTResultStore()
+    plan = Plan(ops=(SetModulationFormat(lightpath_id="lpAB", mode_id="400G"),))  # no-op
+
+    absolute = commit_plan(store, plan, store_results=results,
+                           dry_run=False, confirm=True)
+    assert absolute.status == "rejected"
+    assert "lpAB" in store.current()._lightpaths  # nothing actuated either way
+
+    standing = commit_plan(store, plan, store_results=results,
+                           dry_run=False, confirm=True, baseline="standing")
+    assert standing.status == "committed"
 
 
 def test_reconcile_on_evicted_intended_snapshot_returns_drift_not_raise():

@@ -170,6 +170,10 @@ class ValidationReportModel(BaseModel):
     ok: bool
     num_states: int
     violations: list[ViolationModel]
+    # Non-transient findings already present before the plan was applied
+    # (baseline="standing" only; empty under the default baseline="absolute").
+    # Same per-violation shape as `violations` -- never counted against `ok`.
+    pre_existing: list[ViolationModel] = []
 
 
 class OpFailureModel(BaseModel):

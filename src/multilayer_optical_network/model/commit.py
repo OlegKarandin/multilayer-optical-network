@@ -111,6 +111,7 @@ def commit_plan(
     basis: str = "physical",
     level: str = "link",
     dropped_tolerance_gbps: float = 0.0,
+    baseline: str = "absolute",
 ) -> CommitResult:
     """Simulate (dry_run) or actuate (live) a plan against store.current().
 
@@ -122,6 +123,12 @@ def commit_plan(
       - "committed"              : live, clean, confirmed, all ops actuated.
       - "committed_with_failures": live, confirmed, but the actuator failed some ops
                                    — reconcile() will surface the drift.
+
+    `baseline` is passed straight through to `validate_plan` -- see its
+    docstring. `baseline="standing"` lets a plan commit even when the
+    standing state already carries non-transient damage the plan didn't
+    cause (report.pre_existing); it never suppresses a violation the plan
+    itself introduces or makes worse.
     """
     current = store.current()
 
@@ -130,7 +137,8 @@ def commit_plan(
     # as a raise; the try/except is a belt-and-suspenders for any unexpected error.
     try:
         report = validate_plan(current, plan, store=store_results, basis=basis,
-                               level=level, dropped_tolerance_gbps=dropped_tolerance_gbps)
+                               level=level, dropped_tolerance_gbps=dropped_tolerance_gbps,
+                               baseline=baseline)
     except Exception as exc:  # unexpected -> typed rejection, never a thrown error
         return CommitResult(status="rejected", dry_run=dry_run, applied_ops=0,
                             failed_ops=0, intended_snapshot_id=None,
