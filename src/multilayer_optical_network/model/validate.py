@@ -84,6 +84,16 @@ _Finding = Tuple[ViolationType, Optional[str], dict]
 _RETUNE_CANDIDATE_LIMIT = 8          # cap free-slot lists so detail stays compact
 
 
+def _freeze(value):
+    """Recursively convert a JSON-like value into a hashable, order-
+    independent form so it can be used as (part of) a set/dict key."""
+    if isinstance(value, dict):
+        return tuple(sorted((k, _freeze(v)) for k, v in value.items()))
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze(v) for v in value)
+    return value
+
+
 def _mode_infeasible_detail(model: NetworkModel, lp) -> Optional[dict]:
     """The MODE_INFEASIBLE detail dict for one lightpath, or None if its
     recorded QoT is feasible (or there is none recorded at all). Shared by
@@ -352,6 +362,11 @@ def validate_plan(
     plan is judged only on what it makes worse -- never on damage that
     predates it. Transient findings are always judged against `violations`
     regardless of baseline (they are plan-created by definition).
+
+    A standing finding is matched on (type, asset_id, detail), all three: a
+    plan that makes an already-present finding worse at the SAME type and
+    asset (partly-dropped traffic going fully dropped) changes the detail,
+    so it stays a violation rather than being suppressed as pre-existing.
     """
     if baseline not in _BASELINES:
         raise ValueError(f"baseline must be one of {_BASELINES}, got {baseline!r}")
@@ -392,18 +407,33 @@ def validate_plan(
                 + _protection_oversubscription_findings(m))
 
     # baseline="standing": audit the UNTOUCHED clone (before any op is
-    # applied) and remember which (type, asset_id) keys it already reports.
-    # Any non-transient violation matching one of these keys after the plan
-    # is replayed predates the plan and is moved to `pre_existing` below --
-    # the plan is judged only on what it makes worse. Must run here, before
-    # `work` is mutated by the per-op loop.
+    # applied) and remember which (type, asset_id, detail) keys it already
+    # reports. Any non-transient violation matching one of these keys after
+    # the plan is replayed predates the plan and is moved to `pre_existing`
+    # below -- the plan is judged only on what it makes worse. Must run
+    # here, before `work` is mutated by the per-op loop.
+    #
+    # The key includes the frozen DETAIL, not just (type, asset_id): a plan
+    # that makes an already-present finding WORSE at the same type and asset
+    # must not be suppressed as pre-existing. On (type, asset_id) alone it
+    # was, since the coarse key cannot see magnitude or kind -- an IP link
+    # already 100 G over capacity going 300 G over because the plan
+    # downshifted its lightpath, or a service already dropped "link_down"
+    # (relightable) going "link_removed" because the plan tore that
+    # lightpath down. Both came back ok=True before this widening; see
+    # tests/model/test_validate.py's two `..._made_WORSE` tests.
+    #
+    # Widening the key only ever makes suppression LESS aggressive: any key
+    # that matched before still has to match its detail too, so nothing that
+    # was reported before newly disappears into `pre_existing`.
     standing_pre_state: List[_Finding] = []
     standing_endpoint: List[_Finding] = []
     standing_keys: set = set()
     if baseline == "standing":
         standing_pre_state, _ = state_findings(work)
         standing_endpoint = endpoint_findings(work)
-        standing_keys = {(t, a) for (t, a, _) in standing_pre_state + standing_endpoint}
+        standing_keys = {(t, a, _freeze(d))
+                         for (t, a, d) in standing_pre_state + standing_endpoint}
 
     if not plan.ops:
         # Validate the standing state (e.g. a fresh disjointness / protection audit).
@@ -466,7 +496,8 @@ def validate_plan(
         kept: List[Violation] = []
         pre_existing: List[Violation] = []
         for v in violations:
-            if not v.transient and (v.type, v.asset_id) in standing_keys:
+            if not v.transient and (v.type, v.asset_id,
+                                    _freeze(v.detail)) in standing_keys:
                 pre_existing.append(v)
             else:
                 kept.append(v)

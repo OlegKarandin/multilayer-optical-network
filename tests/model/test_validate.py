@@ -11,7 +11,7 @@ from multilayer_optical_network.model.plan import (
     Plan, ProvisionLightpath, RerouteService, SetModulationFormat, TeardownLightpath,
 )
 from multilayer_optical_network.model.validate import (
-    validate_plan, ViolationType,
+    validate_plan, ViolationType, _freeze,
     _mode_infeasible_findings, _protection_viability_findings,
     _disjointness_findings, _protection_oversubscription_findings,
 )
@@ -354,6 +354,116 @@ def test_standing_baseline_still_reports_new_findings():
     report = validate_plan(m, plan, store=_store(), baseline="standing")
     assert ViolationType.DROPPED_TRAFFIC in {v.type for v in report.violations}
     assert report.pre_existing == ()
+
+
+def test_standing_baseline_reports_a_finding_the_plan_made_WORSE():
+    """The standing key is (type, asset_id, detail), not (type, asset_id).
+
+    A plan that makes an ALREADY-PRESENT finding worse at the same type and
+    the same asset must still be a violation. On the coarse key it was not:
+    the key matched, so the worsened finding was suppressed into
+    `pre_existing` and the report came back ok, even though the plan is what
+    made it worse. Confirmed directly against the pre-fix key: this exact
+    fixture returned ok=True with the 300 G-offload finding sitting in
+    `pre_existing`.
+
+    ipAB is already congested standing -- 500 G offered on a 400 G
+    lightpath, 100 G of offload. The plan downshifts that lightpath to 200 G,
+    which is the SAME IP_LINK_OVERLOAD on the SAME link, three times worse.
+    """
+    m = _ip_over_optical(demand=300.0)
+    m.add_service(Service(id="svc2", src_router="rA", dst_router="rB",
+                          demand_gbps=200.0, working_path=("ipAB",)))
+
+    # The finding really is present in the untouched standing state, at the
+    # same (type, asset_id) -- otherwise this fixture would prove nothing
+    # about suppression.
+    standing = validate_plan(m, Plan(ops=()), store=_store(), baseline="standing")
+    pre = [v for v in standing.pre_existing
+           if v.type == ViolationType.IP_LINK_OVERLOAD and v.asset_id == "ipAB"]
+    assert len(pre) == 1
+    assert pre[0].detail["offload_gbps"] == pytest.approx(100.0)
+
+    plan = Plan(ops=(SetModulationFormat(lightpath_id="lpAB", mode_id="200G"),))
+    report = validate_plan(m, plan, store=_store(), baseline="standing")
+
+    assert not report.ok, "a plan that triples an existing overload is not clean"
+    worsened = [v for v in report.violations
+                if v.type == ViolationType.IP_LINK_OVERLOAD and v.asset_id == "ipAB"]
+    assert len(worsened) == 1
+    assert not worsened[0].transient
+    assert worsened[0].detail["offload_gbps"] == pytest.approx(300.0)
+    assert not [v for v in report.pre_existing
+                if v.type == ViolationType.IP_LINK_OVERLOAD], (
+        "the worsened overload must not be suppressed as pre-existing")
+
+
+def test_standing_baseline_reports_dropped_traffic_the_plan_made_WORSE():
+    """The same widening, on DROPPED_TRAFFIC -- the finding type the eval
+    harness's restoration replay actually gates on.
+
+    `svc` is ALREADY dropped standing, because lpAB is dark: reason
+    "link_down", a repairable state (relight the lightpath and the service
+    comes back). The plan tears lpAB down, so the same service is still
+    dropped at the same asset id but now for reason "link_removed" -- the
+    asset it was waiting on is gone. Same (type, asset_id), strictly worse
+    detail. On the coarse key this came back ok=True with the "link_removed"
+    finding in `pre_existing`; on the widened key it is a violation.
+    """
+    m = _ip_over_optical(demand=300.0)
+    m.set_qot_state("lpAB", QoTState(gsnr_db=0.0, osnr_db=0.0,
+                                     margin_db=float("-inf")))
+
+    standing = validate_plan(m, Plan(ops=()), store=_store(), baseline="standing")
+    pre = [v for v in standing.pre_existing
+           if v.type == ViolationType.DROPPED_TRAFFIC and v.asset_id == "svc"]
+    assert len(pre) == 1 and pre[0].detail["reason"] == "link_down"
+
+    plan = Plan(ops=(TeardownLightpath(lightpath_id="lpAB"),))
+    report = validate_plan(m, plan, store=_store(), baseline="standing")
+
+    assert not report.ok
+    worsened = [v for v in report.violations
+                if v.type == ViolationType.DROPPED_TRAFFIC and v.asset_id == "svc"]
+    assert len(worsened) == 1
+    assert worsened[0].detail["reason"] == "link_removed"
+    assert not [v for v in report.pre_existing
+                if v.type == ViolationType.DROPPED_TRAFFIC]
+
+
+def test_standing_baseline_still_suppresses_an_UNCHANGED_finding():
+    """The other half of the widened key: a finding whose detail is
+    unchanged is still suppressed, exactly as before. Widening the key only
+    ever makes suppression LESS aggressive, and this is what pins that -- the
+    Task-1 behaviour must not have been quietly traded away for the fix
+    above.
+
+    The plan's op is a no-op re-set of lpAB's own current mode, so the dark
+    protection leg's PROTECTION_NOT_VIABLE / MODE_INFEASIBLE findings come
+    back byte-identical at the endpoint and stay pre-existing.
+    """
+    m = _protected_with_dark_protection()
+    plan = Plan(ops=(SetModulationFormat(lightpath_id="lpAB", mode_id="400G"),))
+    report = validate_plan(m, plan, store=_store(), baseline="standing")
+    assert report.ok
+    assert {v.type for v in report.pre_existing} == {
+        ViolationType.PROTECTION_NOT_VIABLE, ViolationType.MODE_INFEASIBLE,
+    }
+
+
+def test_freeze_makes_detail_dicts_hashable_and_order_independent():
+    """`_freeze` is what lets a `detail` dict be part of a set key at all.
+    Two dicts with the same content in a different insertion order, and with
+    nested lists/dicts, must freeze to the SAME hashable key -- or an
+    unchanged finding would look changed and suppression would break."""
+    a = _freeze({"reason": "link_down", "on_link": "ipAB",
+                 "modes": ["200G", "400G"], "nested": {"x": 1, "y": 2}})
+    b = _freeze({"nested": {"y": 2, "x": 1}, "on_link": "ipAB",
+                 "modes": ["200G", "400G"], "reason": "link_down"})
+    assert a == b
+    assert {a, b} == {a}                      # hashable, and one key not two
+    assert _freeze({"demand_gbps": 100.0}) != _freeze({"demand_gbps": 300.0})
+    assert _freeze({"modes": ["a", "b"]}) != _freeze({"modes": ["b", "a"]})
 
 
 def test_unknown_baseline_is_rejected():
