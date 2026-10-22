@@ -1083,7 +1083,7 @@ def recompute_qot_under_loading(
     stored QoTState. This is ONLY safe when *loading* is `loading_from_model
     (model)` -- i.e. the caller wants "resync whatever the model's own
     invalidation (add_lightpath/remove_lightpath's `_invalidate_qot_sharing_
-    oms`, apply_nf_delta/apply_loss_delta's full clear) has marked stale,"
+    oms`, apply_nf_delta/apply_loss_delta's span-scoped clear) has marked stale,"
     not "recompute everything fresh under a hypothetical/constructed loading
     that may not match what a present QoTState was computed under." A present
     entry is trusted verbatim; it is never revalidated against *loading*.

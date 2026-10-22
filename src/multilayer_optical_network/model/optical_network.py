@@ -236,9 +236,9 @@ class OpticalNetworkModel:
         self._lightpaths[lp.id] = lp
         # A new channel changes NLI for every other channel co-propagating on a
         # shared OMS (more interferers -> lower GSNR for everyone on that
-        # fiber). Unlike apply_nf_delta/apply_loss_delta's S1-7 blunt
-        # clear-all (which would need an elements-membership walk to resolve
-        # crossing here), the affected set is cheap and exact: lp.oms_sequence
+        # fiber). Unlike apply_nf_delta/apply_loss_delta (which resolve an
+        # asset to its span by an elements-membership walk, see
+        # _invalidate_qot_on_span_of), the affected set is direct: lp.oms_sequence
         # is already the crossing membership, so invalidate only lightpaths
         # that actually share an OMS with the new one -- a lightpath on a
         # physically disjoint span is untouched. A cleared entry reads as
@@ -368,9 +368,8 @@ class OpticalNetworkModel:
         self._check_mutable()
         amp = self._amplifiers[amp_id]
         self._amplifiers[amp_id] = replace(amp, nf_db=amp.nf_db + delta_db)
-        # S1-7: any lightpath crossing this amp is now stale. Rather than resolve
-        # crossing membership here, clear all QoT — recompute repopulates it.
-        self._qot_state.clear()
+        # S1-7: any lightpath crossing this amp is now stale.
+        self._invalidate_qot_on_span_of(amp_id)
 
     def apply_loss_delta(self, fiber_id: str, delta_db: float) -> None:
         """Add delta_db of lumped loss to a fiber (branch what-if). Raises KeyError if unknown."""
@@ -378,7 +377,30 @@ class OpticalNetworkModel:
         f = self._fibers[fiber_id]
         self._fibers[fiber_id] = replace(f, extra_loss_db=f.extra_loss_db + delta_db)
         # S1-7: any lightpath crossing this fiber is now stale (see apply_nf_delta).
-        self._qot_state.clear()
+        self._invalidate_qot_on_span_of(fiber_id)
+
+    def _invalidate_qot_on_span_of(self, asset_id: str) -> None:
+        """Drop recorded QoT for every lightpath with a leg on *asset_id*'s span,
+        in EITHER direction, and nothing else.
+
+        A lightpath's QoT (adapter.gated_qot) is the worse of a forward pass over
+        its own OMS chain and a backward pass over the paired reverse chain
+        (translate.reverse_oms_sequence), each with an interferer comb taken
+        from its own OMS occupancy. An amp or fiber therefore reaches exactly
+        the lightpaths with a leg on its OMS's node pair, either way round; any
+        other lightpath's inputs are unchanged. Matching on the unordered node
+        pair covers the reverse chain without importing the adapter, and
+        over-invalidates (never under-) when parallel OMS share a node pair.
+        An asset on no OMS falls back to clearing everything."""
+        spans = {frozenset((o.src_node_id, o.dst_node_id))
+                 for o in self._oms.values() if asset_id in o.elements}
+        if not spans:
+            self._qot_state.clear()
+            return
+        for lp in self._lightpaths.values():
+            if any(frozenset((self._oms[o].src_node_id, self._oms[o].dst_node_id)) in spans
+                   for o in lp.oms_sequence):
+                self._qot_state.pop(lp.id, None)
 
     def mark_failed(self, asset_ids: Tuple[str, ...]) -> None:
         """Mark assets failed on this (branch) model."""

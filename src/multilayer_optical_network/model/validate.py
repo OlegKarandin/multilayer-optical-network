@@ -316,7 +316,7 @@ def recompute_if_possible(model: NetworkModel, store: QoTResultStore) -> None:
     """Resync QoT to the model's own committed loading. No-op when there are no
     lightpaths (nothing to propagate). `only_missing=True`: only lightpaths the
     model's own mutators already marked stale (add/remove/set_mode's targeted
-    invalidation, or apply_nf_delta/apply_loss_delta's full clear) get a real
+    invalidation, or apply_nf_delta/apply_loss_delta's span-scoped one) get a real
     GNPy recompute -- everything else already reflects the current committed
     state, so re-deriving it would be redundant work, not a correctness
     difference. This is what makes gating a single-op mutation with a

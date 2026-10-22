@@ -48,14 +48,16 @@ def test_set_lightpath_mode_clears_that_lightpaths_qot():
         n.ip_link_capacity_gbps("ip1")
 
 
-def test_apply_nf_delta_clears_all_qot():
+# The scoping (only lightpaths on the asset's span, either direction) is
+# covered in test_scoped_impairment_invalidation.py.
+def test_apply_nf_delta_clears_qot_of_a_lightpath_crossing_the_amp():
     n = _model()
     n.apply_nf_delta("amp1", 3.0)
     with pytest.raises(LookupError):
         n.get_qot_state("lp1")
 
 
-def test_apply_loss_delta_clears_all_qot():
+def test_apply_loss_delta_clears_qot_of_a_lightpath_crossing_the_fiber():
     n = _model()
     n.apply_loss_delta("f1", 2.0)
     with pytest.raises(LookupError):

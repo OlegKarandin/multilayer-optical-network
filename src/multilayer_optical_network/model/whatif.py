@@ -242,7 +242,11 @@ def inject_degradation(
     if loss_delta:
         model.apply_loss_delta(asset_id, loss_delta)  # KeyError if not a fiber
 
-    recompute_qot_under_loading(model=model, store=store, loading=loading_from_model(model))
+    # Only what the mutators above invalidated is re-propagated (their span-scoped
+    # invalidation); every other stored QoT is unchanged by this asset. Safe under
+    # recompute's own contract: the loading is loading_from_model(model).
+    recompute_qot_under_loading(model=model, store=store, loading=loading_from_model(model),
+                                only_missing=True)
 
     rows: List[DegradationRow] = []
     crossings: List[str] = []
