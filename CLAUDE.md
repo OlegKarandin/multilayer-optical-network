@@ -1,5 +1,10 @@
 # multilayer-optical-network
 
+@notes/STATE.md
+@notes/DECISIONS.md
+
+Before explaining a project term, check notes/CONCEPTS.md.
+
 A deterministic, in-memory model of a multi-layer (IP-over-optical) network:
 an optical layer (ROADMs, OMS, fibers, amplifiers, lightpaths) under an IP layer
 (routers, links bound to lightpaths, a demand matrix), with GNPy for
@@ -85,7 +90,7 @@ src/multilayer_optical_network/
   topology_loader.py, state_file.py   load a topology, or a prebuilt state file
   testing.py                    shared fixture builders (bidirectional ROADM-terminated spans)
   data/                         german_17 reference topology + state, modulation formats
-tests/  model/, gnpy_adapter/, e2e/, fixtures/ (toy_2span.json, GNPy eqpt configs)
+tests/  model/, gnpy_adapter/, fixtures/ (toy_2span.json, GNPy eqpt configs)
 ```
 
 The public API is the lazy re-export table in `__init__.py`. Anything a
@@ -174,9 +179,12 @@ couplings directly. Any change touching modes, lightpaths or grooming needs one.
 
 - **Environment:** conda env `multilayer-optical-mcp`. Run everything as
   `conda run -n multilayer-optical-mcp python -m pytest ...`.
-- **Editable installs fail** under this machine's Cyrillic OneDrive path (a
-  setuptools codepage bug). Use a plain `.pth` file pointing at the 8.3 short
-  path instead of `pip install -e`.
+- **Which code the tests run:** pytest puts `src/` first on the import path
+  (`pythonpath` in `pyproject.toml`), so it tests this checkout even when a
+  copy of the package is installed in the environment. CI clears that setting
+  on purpose, to test the installed package and catch missing data files.
+  Scripts run outside pytest import the installed copy unless `PYTHONPATH=src`
+  is set.
 - **Tests:** `pytest tests/` is the default suite. `OPTICAL_NET_RUN_GNPY_E2E=1`
   enables the slow real-GNPy end-to-end and ground-truth tests. Tests are
   deterministic and seeded: same inputs, same outputs.
