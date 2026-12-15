@@ -15,7 +15,8 @@ links, services, and the cross-layer couplings on top.
 from __future__ import annotations
 import math
 from dataclasses import replace
-from typing import TYPE_CHECKING, Dict, FrozenSet, Optional, Self, Tuple
+from typing import TYPE_CHECKING, Dict, FrozenSet, Iterator, Optional, Self, Tuple
+from . import self_check
 from .assets import FiberType, Fiber, Amplifier, ROADM, Transceiver, OMS, Lightpath, SRLG, RiskGroup
 from .modes import ModeRegistry
 from .qot import QoTState
@@ -92,6 +93,14 @@ class OpticalNetworkModel:
                 "cannot mutate a frozen snapshot model; branch() or clone() first"
             )
 
+    def _broken_rules(self) -> "Iterator[self_check.BrokenRule]":
+        """What ``self_check.broken_rules`` reports. Subclasses add their own rules."""
+        return self_check.optical_rules(self)
+
+    def _self_check(self, after: str) -> None:
+        """Called at the end of every mutator, only when the self-check is on."""
+        self_check.stop_if_broken(after, self._broken_rules())
+
     def freeze(self) -> Self:
         """Mark this model immutable and return it (for chaining). Every mutator
         then raises FrozenModelError."""
@@ -139,6 +148,8 @@ class OpticalNetworkModel:
     def register_fiber_type(self, ft: FiberType) -> None:
         self._check_mutable()
         self._fiber_types[ft.type_variety] = ft
+        if self_check.ENABLED:
+            self._self_check("register_fiber_type")
 
     def get_fiber_type(self, type_variety: str) -> FiberType:
         return self._fiber_types[type_variety]
@@ -155,6 +166,8 @@ class OpticalNetworkModel:
         if f.id in self._fibers:
             raise ValueError(f"fiber {f.id!r} already exists")
         self._fibers[f.id] = f
+        if self_check.ENABLED:
+            self._self_check("add_fiber")
 
     def get_fiber(self, fid: str) -> Fiber:
         return self._fibers[fid]
@@ -166,6 +179,8 @@ class OpticalNetworkModel:
         if a.id in self._amplifiers:
             raise ValueError(f"amplifier {a.id!r} already exists")
         self._amplifiers[a.id] = a
+        if self_check.ENABLED:
+            self._self_check("add_amplifier")
 
     def get_amplifier(self, aid: str) -> Amplifier:
         return self._amplifiers[aid]
@@ -177,12 +192,16 @@ class OpticalNetworkModel:
         if r.id in self._roadms:
             raise ValueError(f"ROADM {r.id!r} already exists")
         self._roadms[r.id] = r
+        if self_check.ENABLED:
+            self._self_check("add_roadm")
 
     def add_transceiver(self, t: Transceiver) -> None:
         self._check_mutable()
         if t.id in self._transceivers:
             raise ValueError(f"transceiver {t.id!r} already exists")
         self._transceivers[t.id] = t
+        if self_check.ENABLED:
+            self._self_check("add_transceiver")
 
     def has_roadm(self, rid: str) -> bool:
         return rid in self._roadms
@@ -203,6 +222,8 @@ class OpticalNetworkModel:
         self._oms[oms.id] = oms
         ends = (oms.src_node_id, oms.dst_node_id)
         self._oms_by_ends[ends] = (*self._oms_by_ends.get(ends, ()), oms.id)
+        if self_check.ENABLED:
+            self._self_check("add_oms")
 
     def get_oms(self, oid: str) -> OMS:
         return self._oms[oid]
@@ -260,6 +281,8 @@ class OpticalNetworkModel:
         # physically disjoint span is untouched. A cleared entry reads as
         # "unknown" (LookupError), never a stale value.
         self._invalidate_qot_sharing_oms(lp.oms_sequence, exclude=lp.id)
+        if self_check.ENABLED:
+            self._self_check("add_lightpath")
 
     def get_lightpath(self, lpid: str) -> Lightpath:
         return self._lightpaths[lpid]
@@ -290,6 +313,8 @@ class OpticalNetworkModel:
         # invalidation (see its comment). A lightpath on a physically disjoint
         # span is untouched.
         self._invalidate_qot_sharing_oms(oms_sequence)
+        if self_check.ENABLED:
+            self._self_check("remove_lightpath")
 
     def _invalidate_qot_sharing_oms(
         self, oms_sequence: Tuple[str, ...], exclude: Optional[str] = None,
@@ -314,6 +339,8 @@ class OpticalNetworkModel:
         if g.id in self._srlgs:
             raise ValueError(f"SRLG {g.id!r} already exists")
         self._srlgs[g.id] = g
+        if self_check.ENABLED:
+            self._self_check("add_srlg")
 
     def get_srlg(self, gid: str) -> SRLG:
         return self._srlgs[gid]
@@ -324,6 +351,8 @@ class OpticalNetworkModel:
     def add_risk_group(self, g: RiskGroup) -> None:
         self._check_mutable()
         self._risk_groups[g.id] = g
+        if self_check.ENABLED:
+            self._self_check("add_risk_group")
 
     def get_risk_group(self, gid: str) -> RiskGroup:
         return self._risk_groups[gid]
@@ -344,6 +373,8 @@ class OpticalNetworkModel:
         rg = RiskGroup(id=rg_id, asset_ids=tuple(asset_ids),
                        metadata=dict(metadata or {}))
         self._risk_groups[rg_id] = rg
+        if self_check.ENABLED:
+            self._self_check("define_risk_group")
         return rg
 
     def list_srlgs(self) -> Tuple[SRLG, ...]:
@@ -359,6 +390,8 @@ class OpticalNetworkModel:
         if lp_id not in self._lightpaths:
             raise KeyError(lp_id)
         self._qot_state[lp_id] = state
+        if self_check.ENABLED:
+            self._self_check("set_qot_state")
 
     def get_qot_state(self, lp_id: str) -> QoTState:
         if lp_id not in self._qot_state:
@@ -376,6 +409,8 @@ class OpticalNetworkModel:
         # margin (hence derived capacity) is stale until recompute. Clear it so
         # ip_link_capacity_gbps reports "unknown" rather than a stale value.
         self._qot_state.pop(lp_id, None)
+        if self_check.ENABLED:
+            self._self_check("set_lightpath_mode")
 
     # ---------------------------------------------------------------- injection mutators
 
@@ -386,6 +421,8 @@ class OpticalNetworkModel:
         self._amplifiers[amp_id] = replace(amp, nf_db=amp.nf_db + delta_db)
         # S1-7: any lightpath crossing this amp is now stale.
         self._invalidate_qot_on_span_of(amp_id)
+        if self_check.ENABLED:
+            self._self_check("apply_nf_delta")
 
     def apply_loss_delta(self, fiber_id: str, delta_db: float) -> None:
         """Add delta_db of lumped loss to a fiber (branch what-if). Raises KeyError if unknown."""
@@ -394,6 +431,8 @@ class OpticalNetworkModel:
         self._fibers[fiber_id] = replace(f, extra_loss_db=f.extra_loss_db + delta_db)
         # S1-7: any lightpath crossing this fiber is now stale (see apply_nf_delta).
         self._invalidate_qot_on_span_of(fiber_id)
+        if self_check.ENABLED:
+            self._self_check("apply_loss_delta")
 
     def _invalidate_qot_on_span_of(self, asset_id: str) -> None:
         """Drop recorded QoT for every lightpath with a leg on *asset_id*'s span,
@@ -422,6 +461,8 @@ class OpticalNetworkModel:
         """Mark assets failed on this (branch) model."""
         self._check_mutable()
         self._failed_assets.update(asset_ids)
+        if self_check.ENABLED:
+            self._self_check("mark_failed")
 
     def clear_failed(self, asset_ids: Tuple[str, ...] = ()) -> None:
         """Clear specific failed assets, or all when asset_ids is empty.
@@ -443,6 +484,8 @@ class OpticalNetworkModel:
                 continue  # not a failure sentinel — leave real QoT untouched
             if not (self.lightpath_assets(lp) & remaining):
                 self._qot_state.pop(lp.id, None)
+        if self_check.ENABLED:
+            self._self_check("clear_failed")
 
     def lightpath_assets(self, lp: Lightpath) -> FrozenSet[str]:
         """Every asset whose failure takes *lp* down: its physical footprint and the

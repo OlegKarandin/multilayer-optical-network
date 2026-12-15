@@ -1,6 +1,8 @@
 from __future__ import annotations
 from dataclasses import replace
-from typing import TYPE_CHECKING, Dict, Optional, Self, Tuple
+from itertools import chain
+from typing import TYPE_CHECKING, Dict, Iterator, Optional, Self, Tuple
+from . import self_check, self_check_ip
 from .ip_assets import Router, IPLink, Service
 from .modes import ModeRegistry
 from .optical_network import DEFAULT_DESIGN_MARGIN_DB, FrozenModelError, OpticalNetworkModel
@@ -39,6 +41,9 @@ class NetworkModel(OpticalNetworkModel):
         c._ip_links = dict(self._ip_links)
         c._services = dict(self._services)
 
+    def _broken_rules(self) -> "Iterator[self_check.BrokenRule]":
+        return chain(super()._broken_rules(), self_check_ip.ip_rules(self))
+
     # ---------------------------------------------------------------- IP layer
 
     def add_router(self, r: Router) -> None:
@@ -46,6 +51,8 @@ class NetworkModel(OpticalNetworkModel):
         if r.id in self._routers:
             raise ValueError(f"router {r.id!r} already exists")
         self._routers[r.id] = r
+        if self_check.ENABLED:
+            self._self_check("add_router")
 
     def get_router(self, rid: str) -> Router:
         return self._routers[rid]
@@ -64,6 +71,8 @@ class NetworkModel(OpticalNetworkModel):
         if link.id in self._ip_links:
             raise ValueError(f"IP link {link.id!r} already exists")
         self._ip_links[link.id] = link
+        if self_check.ENABLED:
+            self._self_check("add_ip_link")
 
     def get_ip_link(self, lid: str) -> IPLink:
         return self._ip_links[lid]
@@ -95,6 +104,8 @@ class NetworkModel(OpticalNetworkModel):
         dropped (reason 'link_removed') rather than raising. Idempotent."""
         self._check_mutable()
         self._ip_links.pop(link_id, None)
+        if self_check.ENABLED:
+            self._self_check("remove_ip_link")
 
     def lightpath_assets(self, lp) -> frozenset:
         """As the optical version, plus the IP links riding the lightpath."""
@@ -145,6 +156,8 @@ class NetworkModel(OpticalNetworkModel):
                 f"{s.src_router!r}->{s.dst_router!r}"
             )
         self._services[s.id] = s
+        if self_check.ENABLED:
+            self._self_check("add_service")
 
     def get_service(self, sid: str) -> Service:
         return self._services[sid]
@@ -172,6 +185,8 @@ class NetworkModel(OpticalNetworkModel):
                 f"ip_path does not connect {svc.src_router!r}->{svc.dst_router!r}"
             )
         self._services[service_id] = replace(svc, working_path=tuple(ip_path))
+        if self_check.ENABLED:
+            self._self_check("set_service_working_path")
 
     def set_service_protection_path(
         self, service_id: str, ip_path: Tuple[str, ...],
@@ -192,6 +207,8 @@ class NetworkModel(OpticalNetworkModel):
                 f"ip_path does not connect {svc.src_router!r}->{svc.dst_router!r}"
             )
         self._services[service_id] = replace(svc, protection_path=tuple(ip_path))
+        if self_check.ENABLED:
+            self._self_check("set_service_protection_path")
 
     def list_services(self) -> Tuple[Service, ...]:
         return tuple(self._services.values())
