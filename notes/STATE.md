@@ -26,9 +26,10 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
 
 ## Next
 1. Self-check mode: the model tests its own consistency. Handed to a separate session; nothing written yet.
-2. Make a lightpath occupy its wavelength in both directions, in slot booking and in signal quality (the return
-   direction now uses the forward fibre's channels). Then rebuild `german_17`, which breaks this rule in 3
-   places (measured), once the data-rate question below is settled.
+2. Make two-way lightpaths real, then rebuild `german_17` once. Wavelength occupied in both directions, in slot
+   booking and in signal quality (the return direction now uses the forward fibre's channels); `german_17`
+   breaks this in 3 places. Full data rate in each direction: 12 of its 28 links go from full to not full
+   (both measured), so it may need more traffic.
 3. More bug hunts, each from a different angle, starting with random sequences of operations.
 4. Push, let GitHub test the installed package (not checked locally: the install failed), release 0.3.0.
 5. Before the server moves to it, recheck the storm benchmark's answers: routing menus change.
@@ -38,8 +39,6 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
 2. Write the postponed test that compares our GNPy adapter with GNPy run directly? Recommended: today's tests
    compare the adapter with itself, which once let two physics bugs through. Cost: a slow, opt-in test.
 3. Give `german_17` shared-risk groups (SRLGs)? It has none. Cost: inventing or sourcing them, and a rebuild.
-4. Give each direction of an IP link the full data rate, instead of one shared figure? Recommended: yes, before
-   the release. 12 of `german_17`'s 28 links would go from full to not full (measured, with reserved traffic).
 
 ## How to run and check
 - Tests: `conda run -n multilayer-optical-mcp python -m pytest tests/`. They import this checkout's `src/`;
