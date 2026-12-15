@@ -25,19 +25,20 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
   `rename-simulator-folder.ps1` in the parent folder.
 
 ## Next
-1. Push, let GitHub run the full suite, release 0.3.0.
-2. Before the server moves to it, rerun the storm benchmark's answer checks: routing menus change.
+1. Settle the two modelling gaps below first, so `german_17` and the benchmark change only once.
+2. Push, let GitHub test the installed package (not checked locally: the install failed), release 0.3.0.
+3. Before the server moves to it, recheck the storm benchmark's answers: routing menus change.
 
 ## Waiting for the user
-1. Push local `master` and release? It needs a temporary bypass of the branch protection.
+1. Push local `master` and release 0.3.0? It needs a temporary bypass of the branch protection.
 2. Write the postponed test that compares our GNPy adapter with GNPy run directly? Recommended: today's
    tests compare the adapter with itself, and that let two physics bugs through before the 2026-07-27
    audit. Cost: a slow test, best kept opt-in.
 3. Give `german_17` shared-risk groups (SRLGs)? It has none, so no test on this network exercises
    "SRLG-disjoint at design time". Cost: the groups must be invented or sourced, and the state file rebuilt.
-4. Two modelling gaps that two-way lightpaths expose. A lightpath reserves its wavelength only in the
-   direction it was lit, and traffic both ways shares one capacity figure, while real links carry the full
-   rate each way. Fixing either changes results.
+4. Fix two modelling gaps that two-way lightpaths expose? Recommended: both, before the release.
+   A lightpath reserves its wavelength only in the direction it was lit; and traffic both ways shares one
+   capacity figure, while real links carry the full rate each way (the larger change).
 
 ## How to run and check
 - Tests: `conda run -n multilayer-optical-mcp python -m pytest tests/`. They import this checkout's `src/`;
