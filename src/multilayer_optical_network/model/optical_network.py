@@ -77,6 +77,7 @@ class OpticalNetworkModel:
         self._roadms: Dict[str, ROADM] = {}
         self._transceivers: Dict[str, Transceiver] = {}
         self._oms: Dict[str, OMS] = {}
+        self._oms_by_ends: Dict[Tuple[str, str], Tuple[str, ...]] = {}
         self._lightpaths: Dict[str, Lightpath] = {}
         self._srlgs: Dict[str, SRLG] = {}
         self._risk_groups: Dict[str, RiskGroup] = {}
@@ -126,6 +127,7 @@ class OpticalNetworkModel:
         c._roadms = dict(self._roadms)
         c._transceivers = dict(self._transceivers)
         c._oms = dict(self._oms)
+        c._oms_by_ends = dict(self._oms_by_ends)
         c._lightpaths = dict(self._lightpaths)
         c._srlgs = dict(self._srlgs)
         c._risk_groups = dict(self._risk_groups)
@@ -199,9 +201,23 @@ class OpticalNetworkModel:
                     f"OMS {oms.id!r}: element {el!r} is neither fiber, amplifier, nor roadm"
                 )
         self._oms[oms.id] = oms
+        ends = (oms.src_node_id, oms.dst_node_id)
+        self._oms_by_ends[ends] = (*self._oms_by_ends.get(ends, ()), oms.id)
 
     def get_oms(self, oid: str) -> OMS:
         return self._oms[oid]
+
+    def paired_reverse_oms(self, oid: str) -> Optional[str]:
+        """The OMS carrying the return direction of *oid*, or None when there is none
+        or it cannot be told: with parallel OMS between the same two nodes, node pairs
+        do not say which return line belongs to which (translate.reverse_oms_sequence
+        refuses the same case)."""
+        oms = self._oms[oid]
+        a, b = oms.src_node_id, oms.dst_node_id
+        back = self._oms_by_ends.get((b, a), ())
+        if len(self._oms_by_ends[(a, b)]) == 1 and len(back) == 1:
+            return back[0]
+        return None
 
     def list_oms(self) -> Tuple[OMS, ...]:
         return tuple(self._oms.values())
@@ -425,8 +441,14 @@ class OpticalNetworkModel:
             st = self._qot_state.get(lp.id)
             if st is None or not (math.isinf(st.margin_db) and st.margin_db < 0):
                 continue  # not a failure sentinel — leave real QoT untouched
-            if not (lightpath_footprint(self, lp.oms_sequence) & remaining):
+            if not (self.lightpath_assets(lp) & remaining):
                 self._qot_state.pop(lp.id, None)
+
+    def lightpath_assets(self, lp: Lightpath) -> FrozenSet[str]:
+        """Every asset whose failure takes *lp* down: its physical footprint and the
+        lightpath itself. ``NetworkModel`` adds the IP links riding it. Shared by every
+        failure-aware path, so they cannot disagree about what a failure hits."""
+        return lightpath_footprint(self, lp.oms_sequence) | {lp.id}
 
     def failed_assets(self) -> frozenset:
         return frozenset(self._failed_assets)
@@ -484,16 +506,24 @@ def terminal_roadm_id(
 def lightpath_footprint(
     model: OpticalNetworkModel, oms_sequence: Tuple[str, ...],
 ) -> FrozenSet[str]:
-    """The full physical footprint of an OMS-sequence: ``oms_seq_asset_set`` plus
-    the terminal drop ROADM the OMS elements omit (S8-3).
+    """The full physical footprint of an OMS-sequence, in both directions: every OMS
+    and its elements, the paired return OMS and their elements, and the terminal drop
+    ROADM the OMS elements omit (S8-3).
 
-    This is the single crossing predicate shared by every failure-aware path —
-    ``inject_failure`` (down a lightpath), ``recompute_qot_under_loading``
-    (don't resurrect a downed lightpath, S8-1), and ``clear_failed`` (drop the
-    sentinel only when nothing failed still crosses it, S8-6) — so the failed-set
-    and the QoT sentinels can never disagree about what a lightpath crosses."""
-    assets = set(oms_seq_asset_set(model, oms_sequence))
+    The return direction belongs here because a lightpath is bidirectional: its QoT is
+    the worse of the two directions, so losing either fiber loses the lightpath. See
+    ``paired_reverse_oms`` for the parallel-OMS case, where it cannot be identified."""
+    back = (model.paired_reverse_oms(oms_id) for oms_id in oms_sequence)
+    both = (*oms_sequence, *(oms_id for oms_id in back if oms_id is not None))
+    assets = set(oms_seq_asset_set(model, both))
     term = terminal_roadm_id(model, oms_sequence)
     if term is not None:
         assets.add(term)
     return frozenset(assets)
+
+
+def oms_routing_assets(model: OpticalNetworkModel, oms_id: str) -> FrozenSet[str]:
+    """What a route over *oms_id* depends on, for pruning against failed or avoided
+    assets: the OMS's two-way footprint (including both end ROADMs) and its end nodes."""
+    oms = model.get_oms(oms_id)
+    return lightpath_footprint(model, (oms_id,)) | {oms.src_node_id, oms.dst_node_id}

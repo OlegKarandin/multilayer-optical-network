@@ -122,13 +122,18 @@ from multilayer_optical_network.model.whatif import inject_failure
 
 def test_inject_failure_downs_crossing_lightpath():
     m = _model_with_two_lightpaths()  # lp0 rides oms_0_1, lp1 rides oms_1_0
-    report = inject_failure(m, ("fiber_0_1_0",))  # a fiber on oms_0_1 only
-    # lp0 crosses the failed fiber -> sentinel; lp1 does not -> untouched
-    assert _math.isinf(m.get_qot_state("lp0").margin_db)
-    assert m.get_qot_state("lp0").margin_db < 0
+    # A fiber on oms_0_1: lp0's own direction and lp1's return direction, so both go.
+    report = inject_failure(m, ("fiber_0_1_0",))
+    assert m.get_qot_state("lp0").margin_db == -_math.inf
+    assert m.get_qot_state("lp1").margin_db == -_math.inf
+    assert set(report.downed_lightpaths) == {"lp0", "lp1"}
+
+
+def test_inject_failure_leaves_lightpaths_on_other_spans_alone():
+    m = _model_with_two_lightpaths()
+    report = inject_failure(m, ("elsewhere",))
+    assert report.downed_lightpaths == ()
     assert m.get_qot_state("lp1").margin_db == 0.9
-    assert "lp0" in report.downed_lightpaths
-    assert "lp1" not in report.downed_lightpaths
 
 
 def test_inject_failure_records_failed_assets():

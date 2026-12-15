@@ -161,7 +161,7 @@ def test_diff_models_registry_set_matches_model_state():
     actual_registries = {
         name.lstrip("_") for name, value in vars(model).items()
         if name.startswith("_") and isinstance(value, (dict, set))
-    }
+    } - {"oms_by_ends"}       # an index derived from _oms, not state of its own
     diffed = diff_models(model, model)
     assert actual_registries == set(diffed)
 

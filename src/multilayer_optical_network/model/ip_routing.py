@@ -112,6 +112,29 @@ def reserved_capacity_per_link(model: NetworkModel) -> Dict[str, float]:
     return reserved
 
 
+def committed_load_per_link(
+    model: NetworkModel, *, rerouting: Optional[str] = None,
+    replaces_protection: bool = False,
+) -> Dict[str, float]:
+    """Capacity already spoken for on each IP link: working load plus protection
+    reservations, the same sum PROTECTION_OVERSUBSCRIBED checks.
+
+    `rerouting` names a service whose working path is being replaced; its own working
+    load is left out, so it may keep the healthy links it already fills. Its protection
+    reservation still counts unless `replaces_protection`: a new working path on top of
+    a protection path that stays would book the link twice."""
+    load = offered_load_per_link(model)
+    for ip_id, gbps in reserved_capacity_per_link(model).items():
+        load[ip_id] += gbps
+    if rerouting is not None:
+        svc = model.get_service(rerouting)
+        freed = svc.working_path + (svc.protection_path if replaces_protection else ())
+        for ip_id in freed:
+            if ip_id in load:
+                load[ip_id] -= svc.demand_gbps
+    return load
+
+
 def _link_status(model: NetworkModel, ip_id: str) -> str:
     """Three-state link status (C5-1, S5-4): "removed" (absent), "unknown" (present
     but no QoT recomputed yet — NOT down), "down" (capacity 0 / margin-negative),

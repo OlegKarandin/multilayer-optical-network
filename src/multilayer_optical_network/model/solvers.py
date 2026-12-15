@@ -31,13 +31,13 @@ from __future__ import annotations
 import itertools
 from dataclasses import dataclass
 from enum import Enum
-from typing import Iterator, List, Optional, Sequence, Tuple
+from typing import Callable, Iterator, List, Optional, Sequence, Tuple
 
 import networkx as nx
 
 from .network import NetworkModel
 from .exposure import (
-    path_basis_keys, split_shared_keys, oms_seq_asset_set, level_is_significant,
+    path_basis_keys, split_shared_keys, oms_routing_assets, level_is_significant,
 )
 
 
@@ -174,9 +174,7 @@ def forbidden_oms(
             group_members.update(g.asset_ids)
     bad: set = set()
     for oms in model.list_oms():
-        phys = set(oms_seq_asset_set(model, (oms.id,)))
-        phys.add(oms.src_node_id)
-        phys.add(oms.dst_node_id)
+        phys = oms_routing_assets(model, oms.id)
         if (phys & avoid_assets) or (phys & group_members):
             bad.add(oms.id)
     return frozenset(bad)
@@ -498,6 +496,45 @@ def check_disjointness(
     )
 
 
+def _keyed_candidates(model, src, dst, basis, level, weight, constraints):
+    """Candidate routes for a disjoint-pair search, each with its comparison keys, and
+    whether the enumeration was exhaustive (no cap bound it)."""
+    avoid_assets, avoid_srlgs, avoid_rgs = _avoid_sets(model, constraints)
+    forbidden = forbidden_oms(model, avoid_assets, avoid_srlgs, avoid_rgs)
+    truncation = {"candidate_cap_hit": False}
+    cands = list(_enumerate_oms_paths(model, src, dst, _DISJOINT_EMISSION_CAP,
+                                      weight=weight, forbidden=forbidden,
+                                      max_node_paths=_DISJOINT_CANDIDATE_CAP,
+                                      truncation=truncation))
+    exhaustive = (len(cands) < _DISJOINT_EMISSION_CAP
+                 and not truncation["candidate_cap_hit"])
+    return [(p, path_basis_keys(model, p.oms_sequence, basis=basis, level=level))
+            for p in cands], exhaustive
+
+
+def iter_path_pairs(
+    model: NetworkModel, src: str, dst: str, basis: str, level: str,
+    best_effort: bool = False, weight: str = "hops",
+    constraints: Optional[dict] = None,
+    usable: Callable[[OmsPath], bool] = lambda path: True,
+) -> Iterator[Tuple[OmsPath, OmsPath]]:
+    """Every disjoint pair among the `usable` candidate routes, in the order
+    compute_disjoint_paths considers them; with `best_effort`, then the overlapping
+    pairs, fewest shared keys first. For a caller that may have to reject a pair (no
+    wavelength, say) and try the next."""
+    candidates, _ = _keyed_candidates(model, src, dst, basis, level, weight, constraints)
+    keyed = [(p, keys) for p, keys in candidates if usable(p)]
+    overlapping = []
+    for (pa, ka), (pb, kb) in itertools.combinations(keyed, 2):
+        shared = ka & kb
+        if not shared:
+            yield pa, pb
+        elif best_effort:
+            overlapping.append((len(shared), pa, pb))
+    for _, pa, pb in sorted(overlapping, key=lambda t: t[0]):
+        yield pa, pb
+
+
 def compute_disjoint_paths(
     model: NetworkModel, src: str, dst: str,
     basis: str, level: str, best_effort: bool = False, weight: str = "hops",
@@ -531,17 +568,8 @@ def compute_disjoint_paths(
     off with at least one more, never-considered node path beyond it (see
     `_enumerate_oms_paths`'s `truncation` param). `exhaustive=True` means
     neither cap bound the search."""
-    avoid_assets, avoid_srlgs, avoid_rgs = _avoid_sets(model, constraints)
-    forbidden = forbidden_oms(model, avoid_assets, avoid_srlgs, avoid_rgs)
-    truncation = {"candidate_cap_hit": False}
-    cands = list(_enumerate_oms_paths(model, src, dst, _DISJOINT_EMISSION_CAP,
-                                      weight=weight, forbidden=forbidden,
-                                      max_node_paths=_DISJOINT_CANDIDATE_CAP,
-                                      truncation=truncation))
-    exhaustive = (len(cands) < _DISJOINT_EMISSION_CAP
-                 and not truncation["candidate_cap_hit"])
-    keyed = [(p, path_basis_keys(model, p.oms_sequence, basis=basis, level=level))
-             for p in cands]
+    keyed, exhaustive = _keyed_candidates(model, src, dst, basis, level, weight,
+                                          constraints)
 
     best: Optional[Tuple[OmsPath, OmsPath, frozenset]] = None
     best_overlap = None

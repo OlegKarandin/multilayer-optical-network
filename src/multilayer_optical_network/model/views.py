@@ -381,6 +381,7 @@ def route_service_result_dict(res) -> Dict[str, Any]:
             "service_id": res.service_id,
             "demand_gbps": res.demand_gbps,
             "protected": res.protected,
+            "exhaustive": res.exhaustive,
             "candidates": [_cand(c) for c in res.candidates],
             "pairs": [_pair(p) for p in res.pairs]}
 

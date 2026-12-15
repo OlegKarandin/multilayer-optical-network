@@ -27,7 +27,8 @@ def _forbidden_assets(model: NetworkModel, avoid: Optional[dict]) -> FrozenSet[s
     2026-07-24), matching solvers.py's forbidden_oms and exposure.py's srlg:/rg:
     convention. NOTE: do not expand to endpoint nodes — a failed fiber must not
     condemn its healthy end ROADMs (which would prune parallel survivor OMS
-    sharing those nodes)."""
+    sharing those nodes). Failed assets are not added here: build_layered_graph
+    prunes them for every caller."""
     avoid = avoid or {}
     bad = set(avoid.get("assets", ()))
     avoid_srlgs = set(avoid.get("srlgs", ()))
@@ -74,6 +75,7 @@ def _harvest_placements(
     fill_policy: FillPolicy = FillPolicy.FULL,
     grid: Optional[SpectrumGrid] = None,
     stop_when: Optional[Callable[[Placement], bool]] = None,
+    truncation: Optional[dict] = None,
 ) -> list:
     """groom_or_new + new_only frontiers over *g*, deduped on the lambda-free
     route identity (reused lightpath ids + new runs' oms_sequences) so a
@@ -95,7 +97,7 @@ def _harvest_placements(
         for p in place_demands(model, g, qot, src=src, dst=dst,
                                demand_gbps=demand_gbps, policy=policy, k=k,
                                fill_policy=fill_policy, grid=grid,
-                               stop_when=stop_when):
+                               stop_when=stop_when, truncation=truncation):
             key = (p.reused_lightpaths, tuple(r.oms_sequence for r in p.new_lightpaths))
             if key in seen:
                 continue

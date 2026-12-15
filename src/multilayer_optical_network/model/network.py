@@ -96,6 +96,10 @@ class NetworkModel(OpticalNetworkModel):
         self._check_mutable()
         self._ip_links.pop(link_id, None)
 
+    def lightpath_assets(self, lp) -> frozenset:
+        """As the optical version, plus the IP links riding the lightpath."""
+        return super().lightpath_assets(lp) | set(self.ip_links_for_lightpath(lp.id))
+
     def remove_lightpath(self, lp_id: str) -> None:
         """Tear a lightpath down: unbind every IP link riding it (teardown flips
         the bound IP link down — CLAUDE.md coupling 1), then delegate the optical

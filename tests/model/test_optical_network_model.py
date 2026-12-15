@@ -199,9 +199,11 @@ def test_lightpath_footprint_helpers_available_from_both_modules():
     n = _toy_optical()
     fp = lightpath_footprint(n, ("oms-AZ",))
     assert "oms-AZ" in fp and "east edfa in ILA" in fp
+    assert "oms-ZA" in fp and "west edfa in ILA" in fp      # return direction
     assert "roadm_Z" in fp  # terminal drop ROADM, omitted from OMS.elements
     assert exposure.lightpath_footprint is lightpath_footprint
-    assert exposure.oms_seq_asset_set(n, ("oms-AZ",)) == fp - {"roadm_Z"}
+    assert exposure.oms_seq_asset_set(n, ("oms-AZ", "oms-ZA")) == fp
+    assert "roadm_Z" not in exposure.oms_seq_asset_set(n, ("oms-AZ",))
     assert exposure.terminal_roadm_id(n, ("oms-AZ",)) == "roadm_Z"
 
 

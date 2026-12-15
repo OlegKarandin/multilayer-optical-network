@@ -360,8 +360,8 @@ def validate_plan(
     UNTOUCHED clone (a pre-existing dark protection leg, already-dropped
     traffic, etc.) are moved to `pre_existing` instead of `violations`, so a
     plan is judged only on what it makes worse -- never on damage that
-    predates it. Transient findings are always judged against `violations`
-    regardless of baseline (they are plan-created by definition).
+    predates it. That holds for transient findings too: a repair of several steps
+    starts from the damage, so the damage is still there after the first step.
 
     A standing finding is matched on (type, asset_id, detail), all three: a
     plan that makes an already-present finding worse at the SAME type and
@@ -496,8 +496,7 @@ def validate_plan(
         kept: List[Violation] = []
         pre_existing: List[Violation] = []
         for v in violations:
-            if not v.transient and (v.type, v.asset_id,
-                                    _freeze(v.detail)) in standing_keys:
+            if (v.type, v.asset_id, _freeze(v.detail)) in standing_keys:
                 pre_existing.append(v)
             else:
                 kept.append(v)

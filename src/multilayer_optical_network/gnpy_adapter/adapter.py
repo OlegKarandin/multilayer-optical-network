@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import NamedTuple, Optional, Tuple
 
 from ..model.assets import Direction
-from ..model.optical_network import OpticalNetworkModel, lightpath_footprint
+from ..model.optical_network import OpticalNetworkModel
 from ..model.qot import ElementSnapshot, QoTBreakdown, QoTState
 from ..model.qot_results import QoTResultStore, QoTCache
 from .bands import SI_BAND
@@ -1163,7 +1163,7 @@ def recompute_qot_under_loading(
     results: dict[str, Tuple[QoTState, str]] = {}
     for lp in model.list_lightpaths():
         if failed:
-            crossing = lightpath_footprint(model, lp.oms_sequence) & failed
+            crossing = model.lightpath_assets(lp) & failed
             if crossing:
                 marker = sorted(crossing)[0]
                 sentinel = QoTState(gsnr_db=float("-inf"), osnr_db=float("-inf"),

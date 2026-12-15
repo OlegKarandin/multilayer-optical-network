@@ -75,7 +75,7 @@ import networkx as nx
 
 from .network import NetworkModel
 from .spectrum import FillPolicy, SpectrumGrid, build_spectrum_state, first_fit_slot, reserve
-from .exposure import oms_seq_asset_set
+from .exposure import oms_routing_assets
 
 _LOG = logging.getLogger(__name__)
 
@@ -109,20 +109,16 @@ def _lightpath_endpoints(model: NetworkModel, lp) -> Tuple[str, str]:
 def _lightpath_forbidden(model: NetworkModel, lp, forbidden_assets: FrozenSet[str]) -> bool:
     if not forbidden_assets:
         return False
-    assets = set()
-    for oms_id in lp.oms_sequence:
-        assets |= oms_seq_asset_set(model, (oms_id,))
-        oms = model.get_oms(oms_id)
-        assets.add(oms.src_node_id)
-        assets.add(oms.dst_node_id)
-    return bool(assets & forbidden_assets)
+    nodes = {n for oms in map(model.get_oms, lp.oms_sequence)
+             for n in (oms.src_node_id, oms.dst_node_id)}
+    return bool((model.lightpath_assets(lp) | nodes) & forbidden_assets)
 
 
 def _residual_gbps(model: NetworkModel, lp, load: Dict[str, float]) -> float:
     """Derived capacity of the lightpath's bound IP link(s) minus current load.
     A lightpath with no IP link bound yields its full mode rate (margin-gated).
 
-    `load` is the offered-load-per-IP-link map, built ONCE by the caller and
+    `load` is the committed-load-per-IP-link map, built ONCE by the caller and
     passed in — rebuilding it per lightpath is O(L·S) (S5-8/S7-8).
 
     Over multiple bound IP links we take the **min** residual (the bottleneck),
@@ -219,10 +215,18 @@ def build_layered_graph(
     *,
     grid: SpectrumGrid | None = None,
     min_residual_gbps: float = 0.0,
+    rerouting: Optional[str] = None,
+    replaces_protection: bool = False,
 ) -> nx.MultiDiGraph:
     """Construct the layered auxiliary graph for the model's current loading.
     `forbidden_assets` prunes any OMS touching them (no WLE) and any lightpath
-    crossing them (no LPE).
+    crossing them (no LPE). Assets marked failed on the model are always pruned too, as
+    in the flat solvers. An existing lightpath gets an LPE in both directions: it is
+    bidirectional, and so is the IP link riding it.
+
+    Residual capacity is what neither working traffic nor protection reservations have
+    claimed. `rerouting`/`replaces_protection` leave out the service being routed (see
+    ip_routing.committed_load_per_link).
 
     `min_residual_gbps` additionally prunes any LPE edge whose lightpath's
     residual capacity is below this threshold -- capacity checked DURING graph
@@ -239,22 +243,21 @@ def build_layered_graph(
     parallel fibers to one route per class (S7-13). Mirrors the flat OMS solver's
     MultiDiGraph (S6-4). Parallel lightpaths on the same access hop stay distinct
     for the same reason."""
-    from .ip_routing import offered_load_per_link
+    from .ip_routing import committed_load_per_link
+    forbidden_assets = frozenset(forbidden_assets) | model.failed_assets()
     grid = grid or SpectrumGrid.default()
     g: nx.MultiDiGraph = nx.MultiDiGraph()
     spectrum = build_spectrum_state(model, grid)
-    # Build the offered-load map once (S5-8/S7-8): _residual_gbps used to rebuild
+    # Build the committed-load map once (S5-8/S7-8): _residual_gbps used to rebuild
     # it per lightpath (O(L·S)); it's loading-state-wide, so hoist it out of the loop.
-    load = offered_load_per_link(model)
+    load = committed_load_per_link(model, rerouting=rerouting,
+                                   replaces_protection=replaces_protection)
 
     # forbidden OMS: any OMS whose asset set / endpoints intersect forbidden_assets
     def _oms_forbidden(oms) -> bool:
         if not forbidden_assets:
             return False
-        phys = set(oms_seq_asset_set(model, (oms.id,)))
-        phys.add(oms.src_node_id)
-        phys.add(oms.dst_node_id)
-        return bool(phys & forbidden_assets)
+        return bool(oms_routing_assets(model, oms.id) & forbidden_assets)
 
     # access vertices for every optical node that appears on an OMS endpoint
     for oms in model.list_oms():
@@ -277,9 +280,10 @@ def build_layered_graph(
             # (route_service, restoration) leave this at the 0.0 default.
             continue
         u, v = _lightpath_endpoints(model, lp)
-        g.add_edge((ACCESS, u), (ACCESS, v), key=lp.id,
-                   kind="LPE", lightpath_id=lp.id, residual_gbps=residual,
-                   weight=_W_LPE)
+        for a, b in ((u, v), (v, u)):
+            g.add_edge((ACCESS, a), (ACCESS, b), key=lp.id,
+                       kind="LPE", lightpath_id=lp.id, residual_gbps=residual,
+                       weight=_W_LPE)
 
     # WLE + TxE/RxE per DOMINANCE-MAXIMAL wavelength layer. See maximal_slot_classes:
     # a layer exists per ⊆-maximal free-slot signature, not per slot, so the graph
@@ -533,6 +537,7 @@ def place_demands(
     k: int = _DEFAULT_K, grid: Optional[SpectrumGrid] = None,
     fill_policy: FillPolicy = None,
     stop_when: Optional[Callable[[Placement], bool]] = None,
+    truncation: Optional[dict] = None,
 ) -> List[Placement]:
     """IGABAG for one demand, returning up to `k` DISTINCT feasible placements
     (the cost-ordered frontier under the policy), each possibly degraded. A
@@ -548,7 +553,10 @@ def place_demands(
     still cost-ordered, it's just truncated at the first acceptable answer).
     `None` (the default) enumerates the full `k`-best frontier, i.e. today's
     behaviour — used by callers (route_service, restoration) that need to rank
-    or search within the whole candidate set."""
+    or search within the whole candidate set.
+
+    `truncation`, when passed a dict, gets `truncation["hit"] = True` if a limit (`k`,
+    the route budget, or the raw-path cap) stopped the search with routes left unseen."""
     from .allocation import _build_loading, _best_feasible_mode
     from ..gnpy_adapter.loading import Channel, LoadingState
     if fill_policy is None:
@@ -578,12 +586,16 @@ def place_demands(
     budget_hit = False
     for path in nx.shortest_simple_paths(simple, s, t, weight="weight"):
         if len(out) >= k or budget_hit or raw_paths >= _RAW_PATH_CAP:
+            if truncation is not None:
+                truncation["hit"] = True
             break
         raw_paths += 1
         # One node path may realise several routes when parallel OMS/lightpaths
         # share an ordered vertex pair (S7-13); expand the per-hop choices.
         for reused, new_runs in _parse_paths(h, path):
             if len(out) >= k:
+                if truncation is not None:
+                    truncation["hit"] = True
                 break
             key = (tuple(reused), tuple(oms_seq for oms_seq, _, _, _ in new_runs))
             if key in seen:
@@ -603,6 +615,8 @@ def place_demands(
             examined += 1
             if examined > _PATH_BUDGET:
                 budget_hit = True
+                if truncation is not None:
+                    truncation["hit"] = True
                 break
             realized: List[NewLightpathRun] = []
             feasible = True

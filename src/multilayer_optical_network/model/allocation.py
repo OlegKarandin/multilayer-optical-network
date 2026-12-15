@@ -27,7 +27,7 @@ from .network import NetworkModel
 from .plan import apply_op, RerouteService
 from .qot import QoTState
 from .solvers import (
-    OmsPath, SolverStatus, compute_paths, compute_disjoint_paths,
+    OmsPath, SolverStatus, compute_paths, iter_path_pairs,
 )
 from .validate import Violation
 from .spectrum import (
@@ -35,7 +35,7 @@ from .spectrum import (
     FillPolicy,
 )
 from .multilayer_graph import build_layered_graph, NewLightpathRun, Placement
-from .multilayer_disjoint import disjoint_pairs
+from .multilayer_disjoint import search_pairs
 from .placement_common import _lever, _status, _harvest_placements
 from . import objective as _objective
 from ..gnpy_adapter.loading import Channel, LoadingState
@@ -444,24 +444,26 @@ def _place_protected(
     fill_policy: FillPolicy = FillPolicy.FULL,
     constraints: Optional[dict] = None,
 ) -> Optional[Tuple[SpectrumAssignment, SpectrumAssignment]]:
-    dr = compute_disjoint_paths(model, src, dst, basis, level, best_effort,
-                                weight="length", constraints=constraints)
-    if dr.path_a is None or dr.path_b is None:
-        return None
-    trial = dict(state)  # tentative: only commit if both legs place
-    wa = _assign_on_route(model, qot, dr.path_a, trial, grid, ref_mode_id, require_gbps,
-                          fill_policy)
-    if wa is None:
-        return None
-    reserve(trial, dr.path_a.oms_sequence, wa.slot_index)
-    wb = _assign_on_route(model, qot, dr.path_b, trial, grid, ref_mode_id, require_gbps,
-                          fill_policy)
-    if wb is None:
-        return None
-    reserve(trial, dr.path_b.oms_sequence, wb.slot_index)
-    state.clear()
-    state.update(trial)
-    return wa, wb
+    def assign(path, occupied):
+        return _assign_on_route(model, qot, path, occupied, grid, ref_mode_id,
+                                require_gbps, fill_policy)
+
+    # A route that cannot be lit even on its own rules out every pair using it.
+    pairs = iter_path_pairs(model, src, dst, basis, level, best_effort, weight="length",
+                            constraints=constraints,
+                            usable=lambda path: assign(path, state) is not None)
+    for path_a, path_b in pairs:
+        trial = dict(state)  # tentative: only commit if both legs place
+        wa = assign(path_a, trial)
+        reserve(trial, path_a.oms_sequence, wa.slot_index)
+        wb = assign(path_b, trial)
+        if wb is None:
+            continue
+        reserve(trial, path_b.oms_sequence, wb.slot_index)
+        state.clear()
+        state.update(trial)
+        return wa, wb
+    return None
 
 
 def _demand_constraints(d: dict) -> Tuple[str, str, bool]:
@@ -487,7 +489,7 @@ def solve_rsa(
     A demand's own `constraints` (e.g. `avoid`) are honored for both
     UNPROTECTED placement (`_place_unprotected` passes them to `compute_paths`)
     and the working+protection pair of a protected demand (`_place_protected`
-    passes them to `compute_disjoint_paths`). There is no top-level
+    passes them to `iter_path_pairs`). There is no top-level
     objective/constraints parameter on this function; routing is always
     shortest-path and constraints are always per-demand."""
     grid = SpectrumGrid.default()
@@ -628,6 +630,12 @@ def solve_allocation_model(
     return _pack(model, qot, demands, spare_inventory, weights, fill_policy)
 
 
+def _carries_all(p: Placement) -> bool:
+    """Early-exit test for unprotected demands, which take the first route that carries
+    them in full."""
+    return p.shortfall_gbps <= 0.0
+
+
 def _pack(
     model: NetworkModel, qot: QotEvaluator, demands: Sequence[dict],
     spare_inventory: Dict[str, int],
@@ -645,6 +653,7 @@ def _pack(
 
     placements: List[AllocationPlacement] = []
     unplaced: List[Tuple[str, str]] = []
+    degraded = False        # some placed leg carries less than its demand
     # Task A6: composition-error watchdog findings from verify_and_reseed,
     # collected across every demand's accepted placement -- see AllocationResult
     # .violations' docstring.
@@ -692,11 +701,6 @@ def _pack(
                       dst_router=site_to_router[dst], demand_gbps=gbps,
                       working_path=())
 
-        # The unprotected branch takes cands[0] and nothing else, so the first
-        # candidate that carries the demand in full ends the search. The
-        # protected branch needs the whole frontier: disjoint_pairs searches
-        # WITHIN the candidate set for a disjoint pair.
-        stop_when = None if protected else (lambda p: p.shortfall_gbps <= 0.0)
         # Rebuilt every iteration, not hoisted above the loop: `work`'s loading
         # changes each time a demand is placed (a new lightpath lit or a
         # survivor's residual consumed), so a stale graph built before this
@@ -705,57 +709,33 @@ def _pack(
         # build and the placement probe never desync on grid choice.
         grid = SpectrumGrid.default()
 
-        def _harvest_unfiltered():
-            """Re-harvest over the graph with NO min_residual_gbps filter: the
-            degraded grooming options the filter pruned are legitimate output
-            (restoration / best-effort). The repeated (path, direction) probes
-            are served by the harvest cache, so a second pass is close to free.
-            Both of this demand's fallbacks below go through here."""
-            return _harvest_alloc(
-                work, qot, build_layered_graph(work, grid=grid),
-                src, dst, gbps, fill_policy=fill_policy, grid=grid,
-                stop_when=stop_when)
-
-        # Filter grooming targets by the demand's own size. A Placement is one
-        # route, so a groomed leg bottlenecks the WHOLE demand -- a lightpath
-        # that cannot carry `gbps` cannot be part of a full-rate answer.
-        narrowed = True                # the capacity-filtered graph is in use
+        # Filter grooming targets by the demand's own size: a Placement is one route, so
+        # a groomed leg bottlenecks the WHOLE demand. Filtering must narrow the search,
+        # never remove the only answer, so fall back to the unfiltered graph (degraded
+        # grooms included) when it leaves nothing, or leaves no disjoint pair.
         g = build_layered_graph(work, grid=grid, min_residual_gbps=gbps)
-        cands = _harvest_alloc(work, qot, g, src, dst, gbps,
-                               fill_policy=fill_policy, grid=grid,
-                               stop_when=stop_when)
-        if not cands:
-            # Nothing can carry the demand in full -- fall back before giving up.
-            narrowed = False
-            cands = _harvest_unfiltered()
-        if not cands:
-            unplaced.append((did, "no feasible route"))
-            continue
-
         if protected:
             basis, level, be = _demand_constraints(d)
-            pp = disjoint_pairs(work, cands, basis=basis, level=level,
-                                best_effort=be, top_n=1, endpoints=(src, dst))
-            if not pp and narrowed:
-                # Same rule as the empty-candidate fallback above -- "filtering
-                # must narrow the search, never remove the only answer" -- but
-                # one level up, and only reachable on the protected branch. A
-                # NON-empty candidate set is not enough here: disjoint_pairs
-                # searches WITHIN the set, so a set the filter merely narrowed
-                # (rather than emptied) can still have lost the one degraded
-                # groom that was the protection leg's only disjoint option. Retry
-                # once over the unfiltered graph before declaring the demand
-                # unplaced. `stop_when` is None on this branch, so this is purely
-                # about min_residual_gbps.
-                cands = _harvest_unfiltered()
-                if cands:
-                    pp = disjoint_pairs(work, cands, basis=basis, level=level,
-                                        best_effort=be, top_n=1,
-                                        endpoints=(src, dst))
-            if not pp:
-                unplaced.append((did, "no disjoint feasible pair"))
+
+            def _search(graph):
+                return search_pairs(
+                    work, qot, graph, src=src, dst=dst, demand_gbps=gbps, basis=basis,
+                    level=level, best_effort=be, top_n=1, k=_ROUTE_CAP, grid=grid,
+                    fill_policy=fill_policy)
+
+            found = _search(g)
+            if not found.pairs:
+                found = _search(build_layered_graph(work, grid=grid))
+            if not found.any_route:
+                unplaced.append((did, "no feasible route"))
                 continue
-            pair = pp[0]
+            if not found.pairs:
+                reason = "no disjoint feasible pair"
+                if not found.exhaustive:
+                    reason += " (search limit reached)"
+                unplaced.append((did, reason))
+                continue
+            pair = found.pairs[0]
             need = _merge_need(_tp_need(pair.working), _tp_need(pair.protection))
             if not _inv_ok(inv, need):
                 unplaced.append((did, "insufficient transponders"))
@@ -807,6 +787,8 @@ def _pack(
                 lp_id, _stale_state = all_seeded[i]
                 all_seeded[i] = (lp_id, work.get_qot_state(lp_id))
             _dec_inv(inv, need)
+            degraded |= max(pair.working.shortfall_gbps,
+                            pair.protection.shortfall_gbps) > 0.0
             placements.append(AllocationPlacement(
                 demand_id=did, lever=_lever(pair.working),
                 reused_lightpaths=pair.working.reused_lightpaths,
@@ -816,6 +798,15 @@ def _pack(
                 restored_gbps=pair.working.restored_gbps,
                 shortfall_gbps=pair.working.shortfall_gbps))
         else:
+            cands = _harvest_alloc(work, qot, g, src, dst, gbps, fill_policy=fill_policy,
+                                   grid=grid, stop_when=_carries_all)
+            if not cands:
+                cands = _harvest_alloc(work, qot, build_layered_graph(work, grid=grid),
+                                       src, dst, gbps, fill_policy=fill_policy, grid=grid,
+                                       stop_when=_carries_all)
+            if not cands:
+                unplaced.append((did, "no feasible route"))
+                continue
             pick = cands[0]                       # shortest-available local pick
             need = _tp_need(pick)
             if not _inv_ok(inv, need):
@@ -846,6 +837,7 @@ def _pack(
                 lp_id, _stale_state = all_seeded[i]
                 all_seeded[i] = (lp_id, work.get_qot_state(lp_id))
             _dec_inv(inv, need)
+            degraded |= pick.shortfall_gbps > 0.0
             placements.append(AllocationPlacement(
                 demand_id=did, lever=_lever(pick),
                 reused_lightpaths=pick.reused_lightpaths,
@@ -861,6 +853,6 @@ def _pack(
     for lp_id, state in all_seeded:
         work.set_qot_state(lp_id, state)
 
-    status = _status(len(placements) > 0, len(unplaced) == 0)
+    status = _status(len(placements) > 0, not unplaced and not degraded)
     return (AllocationResult(status, tuple(placements), tuple(unplaced),
                              tuple(verify_violations)), work)

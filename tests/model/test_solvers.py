@@ -558,7 +558,9 @@ def test_compute_disjoint_paths_finds_bypass_despite_exponential_parallels():
     # changes.
     assert parallels_per_hop ** n_hops == _DISJOINT_EMISSION_CAP
     n = _model_exponential_parallels_plus_bypass(n_hops=n_hops, parallels_per_hop=parallels_per_hop)
-    res = compute_disjoint_paths(n, "A", "B", basis="physical", level="link",
+    # Node level: the chain's own parallels are link-disjoint from each other, so only
+    # at node level is the bypass the sole partner.
+    res = compute_disjoint_paths(n, "A", "B", basis="physical", level="node",
                                  best_effort=False)
     assert res.status is SolverStatus.SOLUTION
     assert res.disjoint is True

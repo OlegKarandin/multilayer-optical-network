@@ -15,6 +15,7 @@ from multilayer_optical_network.model.validate import (
     _mode_infeasible_findings, _protection_viability_findings,
     _disjointness_findings, _protection_oversubscription_findings,
 )
+from multilayer_optical_network.model.whatif import inject_failure
 from multilayer_optical_network.testing import new_model, add_bidir_span
 
 
@@ -493,3 +494,25 @@ def test_recompute_failure_does_not_escape_validate_plan(monkeypatch):
     # with recompute swallowed, the check still ran against stale QoT rather
     # than crashing the whole validation.
     assert isinstance(report.violations, tuple)
+
+
+def test_standing_baseline_accepts_a_repair_that_takes_two_steps():
+    """The service is already down when the plan starts. After step one (light a new
+    lightpath) it is still down; step two moves it over. The plan did not cause the
+    outage, so the still-broken middle state must not count against it."""
+    m = _ip_over_optical(demand=300.0)
+    add_bidir_span(m, "A", "B", "omsAB2")
+    inject_failure(m, ("f_omsAB",))
+    repair = Plan(ops=(
+        ProvisionLightpath(
+            lightpath=Lightpath(id="lpNew", oms_sequence=("omsAB2",), mode_id="400G",
+                                center_freq_hz=193.5e12),
+            ip_link=IPLink(id="ipNew", a_router="rA", z_router="rB",
+                           lightpath_id="lpNew")),
+        RerouteService(service_id="svc", ip_path=("ipNew",)),
+    ))
+    report = validate_plan(m, repair, store=_store(), baseline="standing")
+    assert report.violations == ()
+    assert any(v.type is ViolationType.DROPPED_TRAFFIC and v.transient
+               for v in report.pre_existing)
+    assert not validate_plan(m, repair, store=_store()).ok     # absolute still objects

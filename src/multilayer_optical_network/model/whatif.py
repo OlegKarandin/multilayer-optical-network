@@ -29,7 +29,6 @@ from ..gnpy_adapter.adapter import (
 from .network import NetworkModel
 from .qot import QoTState
 from .qot_results import QoTResultStore
-from .exposure import lightpath_footprint
 
 
 @dataclass(frozen=True)
@@ -159,7 +158,7 @@ def inject_failure(model: NetworkModel, asset_ids: Tuple[str, ...]) -> FailureRe
     failed = set(asset_ids)
     downed: List[str] = []
     for lp in model.list_lightpaths():
-        crossing = lightpath_footprint(model, lp.oms_sequence) & failed
+        crossing = model.lightpath_assets(lp) & failed
         if crossing:
             model.set_qot_state(lp.id, QoTState(
                 gsnr_db=float("-inf"),

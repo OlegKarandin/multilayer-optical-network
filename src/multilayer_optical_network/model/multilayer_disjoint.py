@@ -7,12 +7,17 @@ two different lightpaths sharing a fiber must read as correlated.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import List, Tuple
+import itertools
+from dataclasses import dataclass, replace
+from typing import Dict, Iterable, Iterator, List, Optional, Tuple
 
 from .network import NetworkModel
-from .multilayer_graph import Placement
+from .multilayer_graph import Placement, lpe_edges
 from .exposure import path_basis_keys, split_shared_keys
+from .placement_common import _harvest_placements
+from .spectrum import (
+    FillPolicy, SpectrumGrid, build_spectrum_state, first_fit_slot, reserve,
+)
 
 
 def placement_footprint_keys(model: NetworkModel, placement: Placement, *,
@@ -46,12 +51,13 @@ class PlacementPair:
 
 
 def disjoint_pairs(model: NetworkModel, candidates, *, basis: str, level: str,
-                   best_effort: bool, top_n: int,
+                   best_effort: bool, top_n: Optional[int],
                    endpoints: "tuple[str, str] | None" = None,
                    ) -> List[PlacementPair]:
     """O(k^2) pairwise scan. Fully-disjoint pairs (shared == empty) first; if none
     and best_effort, min-overlap pairs (ranked by count of shared keys, S6-8 —
-    count of namespaced keys, not physical severity). Returns up to top_n pairs.
+    count of namespaced keys, not physical severity). Returns up to top_n pairs
+    (all of them when top_n is None).
 
     `endpoints`, when given as (src_node, dst_node) -- the demand's TRUE
     optical endpoints -- is passed through to placement_footprint_keys so
@@ -79,3 +85,101 @@ def disjoint_pairs(model: NetworkModel, candidates, *, basis: str, level: str,
         overlapping.sort(key=lambda p: p.overlap)
         return overlapping[:top_n]
     return []
+
+
+# Widest candidate frontier search_pairs asks for. place_demands' own route budget is
+# the same size, so asking for more would find nothing new.
+_MAX_PAIR_FRONTIER = 64
+
+
+@dataclass(frozen=True)
+class PairSearch:
+    pairs: Tuple[PlacementPair, ...]
+    any_route: bool          # False: not even one feasible route
+    exhaustive: bool         # False: a search limit was hit, so "no pair" is not proven
+
+
+def search_pairs(model: NetworkModel, qot, g, *, src: str, dst: str, demand_gbps: float,
+                 basis: str, level: str, best_effort: bool, top_n: int, k: int,
+                 grid: SpectrumGrid, fill_policy: FillPolicy = FillPolicy.FULL) -> PairSearch:
+    """Up to `top_n` working/protection pairs for one demand over the layered graph *g*.
+
+    Starts from the `k` cheapest routes and widens until a disjoint pair turns up or the
+    routes run out: the cheapest few often share one span, which says nothing about
+    whether a disjoint pair exists. Only then does `best_effort` settle for the pair
+    sharing least. Every pair returned can be lit and loaded as given."""
+    from .objective import placement_materializable
+
+    def usable(routes, allow_overlap: bool) -> Tuple[PlacementPair, ...]:
+        pairs = disjoint_pairs(model, routes, basis=basis, level=level,
+                               best_effort=allow_overlap, top_n=None,
+                               endpoints=(src, dst))
+        return tuple(itertools.islice(
+            _usable_pairs(model, qot, g, pairs, demand_gbps, grid, fill_policy), top_n))
+
+    while True:
+        truncation: dict = {}
+        routes = [p for p in _harvest_placements(
+                      model, qot, g, src, dst, demand_gbps, k, fill_policy=fill_policy,
+                      grid=grid, truncation=truncation)
+                  if placement_materializable(model, p)]
+        pairs = usable(routes, allow_overlap=False)
+        if pairs or not truncation or k >= _MAX_PAIR_FRONTIER:
+            break
+        k = min(2 * k, _MAX_PAIR_FRONTIER)
+    if not pairs and best_effort:
+        pairs = usable(routes, allow_overlap=True)
+    return PairSearch(pairs, bool(routes), not truncation)
+
+
+def _usable_pairs(model, qot, g, pairs: Iterable[PlacementPair], demand_gbps: float,
+                  grid: SpectrumGrid, fill_policy: FillPolicy) -> Iterator[PlacementPair]:
+    """The pairs whose two legs can exist at the same time. Each leg was placed as if
+    alone; legs that overlap (best effort, or a basis that ignores the shared span) may
+    want the same wavelength or the same spare capacity."""
+    spectrum = build_spectrum_state(model, grid)
+    residual = {d["lightpath_id"]: d["residual_gbps"] for _, _, d in lpe_edges(g)}
+    for pair in pairs:
+        both = set(pair.working.reused_lightpaths) & set(pair.protection.reused_lightpaths)
+        booked = pair.working.restored_gbps + pair.protection.restored_gbps
+        if any(booked > residual[lp] for lp in both):
+            continue
+        protection = _clear_of(model, qot, pair.working, pair.protection, spectrum,
+                               residual, demand_gbps, grid, fill_policy)
+        if protection is not None:
+            yield replace(pair, protection=protection)
+
+
+def _clear_of(model, qot, working: Placement, protection: Placement,
+              spectrum: Dict[str, int], residual: Dict[str, float], demand_gbps: float,
+              grid: SpectrumGrid, fill_policy: FillPolicy) -> Optional[Placement]:
+    """*protection* on wavelengths *working* does not use, or None if there are none.
+    A run that has to move is re-evaluated, since GSNR depends on the wavelength."""
+    from .allocation import _best_feasible_mode, _build_loading
+    taken: Dict[str, int] = {}
+    for run in working.new_lightpaths:
+        reserve(taken, run.oms_sequence, run.lam)
+    if not any(taken.get(oms, 0) >> run.lam & 1
+               for run in protection.new_lightpaths for oms in run.oms_sequence):
+        return protection
+    ref_mode = model.modes.list()[0].id
+    runs = []
+    for run in protection.new_lightpaths:
+        slot = first_fit_slot(spectrum, run.oms_sequence, grid, extra_state=taken)
+        if slot is None:
+            return None
+        if slot != run.lam:
+            lit = {oms: spectrum.get(oms, 0) | taken.get(oms, 0) for oms in run.oms_sequence}
+            loading = _build_loading(grid, lit, run.oms_sequence, slot, ref_mode, fill_policy)
+            mode, gsnr, estimated = _best_feasible_mode(
+                model, qot, run.oms_sequence, loading, ref_mode)
+            if mode is None:
+                return None
+            run = replace(run, lam=slot, mode_id=mode.id, gsnr_db=gsnr,
+                          bitrate_gbps=mode.bitrate_gbps, gsnr_estimated=estimated)
+        reserve(taken, run.oms_sequence, slot)
+        runs.append(run)
+    restored = min(demand_gbps, *(r.bitrate_gbps for r in runs),
+                   *(residual[lp] for lp in protection.reused_lightpaths))
+    return replace(protection, new_lightpaths=tuple(runs), restored_gbps=restored,
+                   shortfall_gbps=max(0.0, demand_gbps - restored))

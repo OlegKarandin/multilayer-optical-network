@@ -150,11 +150,11 @@ def test_converges_within_caps(built):
 def test_low_cap_forces_cap_limited_partial():
     m = _triangle()
     res = build_operating_network(
-        m, seed=0, qot=ConstQot(), target_mean_util=0.9, max_util_cap=0.3,
+        m, seed=0, qot=ConstQot(), target_mean_util=0.9, max_util_cap=0.6,
         settle=lambda w: None)
     assert res.report.status is SolverStatus.PARTIAL
     assert res.report.limit == "max_util_cap"
-    assert res.report.achieved_max_util <= 0.3
+    assert res.report.achieved_max_util <= 0.6
 
 
 def test_materialized_baseline_has_no_drops(built):

@@ -8,6 +8,7 @@ from .network import NetworkModel
 # every existing consumer keeps importing them from exposure.
 from .optical_network import (  # noqa: F401
     lightpath_footprint,
+    oms_routing_assets,
     oms_seq_asset_set,
     terminal_roadm_id,
 )
@@ -133,7 +134,8 @@ def path_basis_keys(
     key sets are disjoint.
 
     - basis `physical`: raw physical keys. `level=node` compares optical nodes;
-      any other level compares spans (fiber/amp/roadm/oms uids).
+      any other level compares spans (fiber/amp/oms uids), so
+      two link-disjoint paths may share a ROADM site.
     - basis `srlg` / `risk_group`: the group ids whose members intersect the
       path's physical asset set. `level` has NO EFFECT for these two bases —
       `add_srlg`/`add_risk_group` always use the same whole-group-membership
@@ -181,7 +183,12 @@ def path_basis_keys(
         # single-hop path's node-only set is always empty (its only touched
         # nodes ARE its own endpoints), so it would be trivially "disjoint"
         # from anything, including itself.
-        keys.update(_PHYS + a for a in phys)
+        #
+        # A ROADM is a node, not a span: below node level, two paths may share one.
+        # (An SRLG or risk group naming the ROADM still counts, via add_srlg /
+        # add_risk_group.)
+        keys.update(_PHYS + a for a in phys
+                    if level == "node" or not model.has_roadm(a))
         if level == "node":
             nodes = oms_seq_node_set(model, oms_sequence) - endpoint_nodes
             keys.update(_NODE + n for n in nodes)

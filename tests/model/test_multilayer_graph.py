@@ -76,11 +76,11 @@ def test_existing_lightpath_becomes_lpe_with_residual():
     n = _one_lightpath_model()
     g = build_layered_graph(n)
     edges = lpe_edges(g)
-    assert len(edges) == 1
-    (u, v, data), = edges
-    assert u == (ACCESS, "A") and v == (ACCESS, "B")
-    assert data["lightpath_id"] == "lp-AB"
-    assert data["residual_gbps"] == 100.0     # 100G mode, no load
+    # one lightpath, usable from either end
+    assert {(u, v) for u, v, _ in edges} == {((ACCESS, "A"), (ACCESS, "B")),
+                                             ((ACCESS, "B"), (ACCESS, "A"))}
+    assert all(d["lightpath_id"] == "lp-AB" and d["residual_gbps"] == 100.0
+               for _, _, d in edges)          # 100G mode, no load
 
 
 def test_margin_negative_lightpath_has_no_lpe_edge():
@@ -187,9 +187,9 @@ def test_new_run_records_travel_endpoints():
 
 
 def test_groom_only_empty_when_no_existing_path():
-    n = _one_lightpath_model()
+    n = _groom_plus_gap_model()               # lightpath A-M, none M-B
     g = build_layered_graph(n)
-    assert place_demands(n, g, FakeQot(15.0), src="B", dst="A",
+    assert place_demands(n, g, FakeQot(15.0), src="A", dst="B",
                          demand_gbps=10.0, policy="groom_only") == []
 
 
@@ -494,8 +494,7 @@ def test_residual_is_min_over_bound_ip_links_not_max():
     max would overstate capacity the groom can't actually use."""
     n = _multi_link_lightpath_model()
     g = build_layered_graph(n)
-    (u, v, data), = lpe_edges(g)
-    assert data["residual_gbps"] == 40.0     # min(40, 80), not max
+    assert {d["residual_gbps"] for _, _, d in lpe_edges(g)} == {40.0}   # min(40, 80)
 
 
 def _two_ip_bound_lightpaths_model() -> NetworkModel:
@@ -589,7 +588,7 @@ def test_min_residual_keeps_a_lightpath_that_can_carry_the_demand():
     n = _one_lightpath_model()
     n.add_service(Service("s-load", "R1", "R2", 70.0, working_path=("ip-AB",)))
     g = build_layered_graph(n, min_residual_gbps=30.0)   # exactly enough
-    assert [d["lightpath_id"] for _, _, d in lpe_edges(g)] == ["lp-AB"]
+    assert {d["lightpath_id"] for _, _, d in lpe_edges(g)} == {"lp-AB"}
 
 
 def test_min_residual_defaults_to_todays_behaviour():
@@ -598,7 +597,7 @@ def test_min_residual_defaults_to_todays_behaviour():
     n = _one_lightpath_model()
     n.add_service(Service("s-load", "R1", "R2", 70.0, working_path=("ip-AB",)))
     g = build_layered_graph(n)
-    assert [d["lightpath_id"] for _, _, d in lpe_edges(g)] == ["lp-AB"]
+    assert {d["lightpath_id"] for _, _, d in lpe_edges(g)} == {"lp-AB"}
 
 
 # ---------------------------------------------------------------------------
