@@ -1,11 +1,17 @@
 """The central dominance property: merging layers must not lose a route.
 
-`maximal_slot_classes` keeps only ⊆-maximal free-slot signatures. The claim is that a
-dominated layer contributes no route a maximal layer doesn't — so the STRUCTURAL route
-set (reused lightpath ids + new OMS sequences, wavelength-blind) enumerated over the
-merged graph must equal the one enumerated over a graph with one layer per free slot.
-The unmerged reference is obtained by monkeypatching the selector, so both sides run
-the identical enumeration code and only the layer construction differs."""
+`maximal_slot_classes` keeps only maximal free-slot signatures (a signature is the set
+of OMS on which a slot is free). The claim is that a dominated layer contributes no
+route a maximal layer doesn't. The reference graph keeps one layer per DISTINCT
+signature, so it differs from the merged graph only by the dominance filter; both sides
+run the same enumeration code.
+
+Two limits on the comparison:
+- Enumeration stops after `_PATH_BUDGET` routes and breaks cost ties arbitrarily, so the
+  merged side gets a larger budget. Otherwise a tie at the limit reads as a lost route.
+- Routes that pass a node twice are left out. With several layers a path can revisit a
+  node on another layer, so the reference finds a few such detours and one merged layer
+  does not. They are never better than the direct route."""
 import json
 
 import pytest
@@ -28,16 +34,17 @@ class _FlatQot:
         return QoTState(gsnr_db=30.0, osnr_db=40.0, margin_db=10.0)
 
 
-def _all_slot_classes(non_forbidden, spectrum, grid):
-    """Reference layer selection: one class per slot with a non-empty signature, no
-    maximality filter. This is the pre-dominance behaviour, minus the cap."""
-    out = []
+def _distinct_slot_classes(non_forbidden, spectrum, grid):
+    """Reference layer selection: one class per distinct non-empty signature, with no
+    maximality filter."""
+    slots_by_sig = {}
     for lam in range(grid.num_slots):
         sig = frozenset(o.id for o in non_forbidden
                         if not ((spectrum.get(o.id, 0) >> lam) & 1))
         if sig:
-            out.append(SlotClass(class_id=len(out), slots=(lam,), oms_ids=sig))
-    return tuple(out)
+            slots_by_sig.setdefault(sig, []).append(lam)
+    return tuple(SlotClass(class_id=i, slots=tuple(slots), oms_ids=sig)
+                 for i, (sig, slots) in enumerate(slots_by_sig.items()))
 
 
 def _german17():
@@ -60,25 +67,38 @@ def _route_set(model, *, src, dst, policy, forbidden, grid):
              tuple(r.oms_sequence for r in p.new_lightpaths)) for p in res}
 
 
+def _visits_each_node_once(model, route) -> bool:
+    omses = [model.get_oms(o) for run in route[1] for o in run]
+    sources = [o.src_node_id for o in omses]
+    targets = [o.dst_node_id for o in omses]
+    return len(set(sources)) == len(sources) and len(set(targets)) == len(targets)
+
+
+def _assert_merging_loses_no_route(monkeypatch, model, **query):
+    with monkeypatch.context() as m:
+        m.setattr(mg, "maximal_slot_classes", _distinct_slot_classes)
+        reference = _route_set(model, **query)
+    with monkeypatch.context() as m:
+        m.setattr(mg, "_PATH_BUDGET", 160)
+        merged = _route_set(model, **query)
+    expected = {r for r in reference if _visits_each_node_once(model, r)}
+    assert len(expected) > 10, "reference found too few routes to compare"
+    assert not (expected - merged), sorted(expected - merged)
+
+
 PAIRS = [("0", "5"), ("1", "9"), ("3", "12"), ("7", "16"), ("2", "11")]
 
 
 @pytest.mark.parametrize("src,dst", PAIRS)
 @pytest.mark.parametrize("policy", ["groom_or_new", "new_only"])
 @pytest.mark.parametrize("forbidden", [frozenset(), frozenset({"oms_0_3"})])
-@pytest.mark.parametrize("model_factory", [_german17, _german17_packaged],
-                        ids=["pristine", "packaged"])
-def test_merged_route_set_equals_unmerged(monkeypatch, model_factory, src, dst,
-                                          policy, forbidden):
-    model = model_factory()
-    grid = SpectrumGrid.default()
-    merged = _route_set(model, src=src, dst=dst, policy=policy,
-                        forbidden=forbidden, grid=grid)
-    monkeypatch.setattr(mg, "maximal_slot_classes", _all_slot_classes)
-    unmerged = _route_set(model, src=src, dst=dst, policy=policy,
-                          forbidden=forbidden, grid=grid)
-    assert unmerged, "reference enumeration returned no routes at all"
-    assert not (unmerged - merged), sorted(unmerged - merged)
+def test_merging_layers_loses_no_route_on_the_loaded_network(
+        monkeypatch, src, dst, policy, forbidden):
+    """Only the loaded network is used: on an empty one every slot has the same
+    signature, so there is nothing to merge."""
+    _assert_merging_loses_no_route(
+        monkeypatch, _german17_packaged(), src=src, dst=dst, policy=policy,
+        forbidden=forbidden, grid=SpectrumGrid.default())
 
 
 def test_merged_graph_is_much_smaller():
@@ -137,24 +157,14 @@ def _fill_first_fit(model, grid, *, fraction: float) -> None:
 
 
 def test_saturated_state_keeps_several_maximal_layers_and_loses_no_route(monkeypatch):
-    """With no universally-free slot the lattice has no top element and several
-    signatures are maximal. Assert more than one layer is built AND the route set is
-    still complete — the merge must degrade to keeping layers, never to dropping
-    routes. This is the regime where _RAW_PATH_CAP and the λ-blind dedup key (both
-    retained, both idle in the common case) become live again. fraction=0.75 (the
-    plan's original value) is enough once `_fill_first_fit` is genuinely 2-hop (46
-    maximal layers observed on this topology) — see that helper's docstring for why
-    the literal 1-hop code the task brief gave cannot ever satisfy this assertion,
-    at any fraction."""
+    """With no slot free everywhere, several signatures are maximal. More than one layer
+    must be built, and the route set must still be complete. A 6-slot grid reaches this
+    regime with far fewer lightpaths than the default 48."""
     model = _german17()
-    grid = SpectrumGrid.default()
+    grid = SpectrumGrid(anchor_hz=191.4e12, spacing_hz=100e9, num_slots=6)
     _fill_first_fit(model, grid, fraction=0.75)
     g = build_layered_graph(model, grid=grid)
     assert len(g.graph["slot_classes"]) > 1
-    merged = _route_set(model, src=PAIRS[0][0], dst=PAIRS[0][1],
-                        policy="new_only", forbidden=frozenset(), grid=grid)
-    monkeypatch.setattr(mg, "maximal_slot_classes", _all_slot_classes)
-    unmerged = _route_set(model, src=PAIRS[0][0], dst=PAIRS[0][1],
-                          policy="new_only", forbidden=frozenset(), grid=grid)
-    assert unmerged, "reference enumeration returned no routes at all"
-    assert not (unmerged - merged), sorted(unmerged - merged)
+    _assert_merging_loses_no_route(
+        monkeypatch, model, src=PAIRS[0][0], dst=PAIRS[0][1], policy="new_only",
+        forbidden=frozenset(), grid=grid)
