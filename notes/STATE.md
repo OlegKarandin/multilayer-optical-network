@@ -28,11 +28,10 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
 1. Self-check mode: the model tests its own consistency. Handed to a separate session; nothing written yet.
 2. Make two-way lightpaths real, then rebuild `german_17` once. Wavelength occupied in both directions, in slot
    booking and in signal quality (the return direction now uses the forward fibre's channels); `german_17`
-   breaks this in 3 places. Full data rate in each direction: 12 of its 28 links go from full to not full
-   (both measured), so it may need more traffic.
+   breaks this in 3 places (measured). Full data rate in each direction: 12 of its 28 links stop being full.
 3. More bug hunts, each from a different angle, starting with random sequences of operations.
 4. Push, let GitHub test the installed package (not checked locally: the install failed), release 0.3.0.
-5. Before the server moves to it, recheck the storm benchmark's answers: routing menus change.
+5. The server stays on v0.2.3 for now: moving means rebuilding the client's saved networks.
 
 ## Waiting for the user
 1. Push and release 0.3.0 after the steps above? It needs a temporary bypass of the branch protection.
