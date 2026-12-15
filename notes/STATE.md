@@ -25,6 +25,7 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
 - It also led to eight problems in the present code, none fixed. The main ones: `solve_allocation` ignores a
   demand's `avoid`; a pair called disjoint can sit inside one risk group that names a lightpath;
   `solve_allocation` can say `solution` for a lightpath that is down. Script: `found.py`, see the last table.
+  The user confirmed as bugs: hidden protection shortfall, IP link between wrong sites, forgotten failure.
 - The server uses v0.2.3, without any of this. The local folder still has the old name: close everything open
   in it, then run `rename-simulator-folder.ps1` in the parent folder.
 

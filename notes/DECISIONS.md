@@ -4,6 +4,8 @@ _One or two lines each, newest first within a section. Source = where the decisi
 design rules are in `CLAUDE.md` and are not repeated here. "Project memory" = Claude's local notes._
 
 ## Decisions in force
+- 2026-12-15 — Failing a site by its name (`B`) means failing its ROADM (`roadm_B`), and failing an unknown name is
+  an error. Why: both reported "nothing went down", so a typo looked like a harmless failure. Source: user.
 - 2026-12-15 — Each direction of an IP link has its lightpath's full data rate. Why: the two directions are
   separate signals on separate fibres, and demands are already one-way. Not implemented yet; today both
   directions share one figure. Source: user.

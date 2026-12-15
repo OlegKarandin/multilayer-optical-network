@@ -4,6 +4,12 @@ _Each term once, alphabetical. Plain definition, one example from this project, 
 the packaged `german_17` network; numbers read from its state file on 2026-12-15 unless marked. Paths are
 under `src/multilayer_optical_network/`._
 
+## Allocation
+**What it is:** carrying a list of traffic demands in Gbps: each one first fills spare capacity on lightpaths
+that are already lit, and new lightpaths are lit only where needed. RSA, by contrast, only lights lightpaths.
+**Example:** the 88 demands of `german_17` fit on 28 lightpaths because most of them share.
+**Where:** `solve_allocation` in `model/allocation.py`.
+
 ## Commit and reconcile
 **What it is:** commit applies a validated plan to the live model; reconcile then compares the live state
 with the intended one and lists every difference ("drift").
