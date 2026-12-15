@@ -83,11 +83,11 @@ def test_scarce_inventory_yields_partial_no_exception():
         [{"id": "d1", "src": "A", "dst": "Z", "demand_gbps": 400.0},
          {"id": "d2", "src": "A", "dst": "Z", "demand_gbps": 400.0}],
         spare_inventory={"A": 1, "Z": 1},
-        weights={"d1": 10.0, "d2": 1.0},
+        weights={"d1": 1.0, "d2": 10.0},     # d2 wins on weight, d1 would on name
     )
     assert res.status is SolverStatus.PARTIAL
-    assert [p.demand_id for p in res.placements] == ["d1"]   # higher weight placed
-    assert res.unplaced and res.unplaced[0][0] == "d2"
+    assert [p.demand_id for p in res.placements] == ["d2"]
+    assert res.unplaced and res.unplaced[0][0] == "d1"
 
 
 def test_no_inventory_is_no_solution():

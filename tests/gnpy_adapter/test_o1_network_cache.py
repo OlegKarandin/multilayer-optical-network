@@ -129,38 +129,32 @@ def test_clone_with_changed_physical_layer_does_not_reuse_cached_network():
     assert net2 is not net1
 
 
-def test_cached_reuse_matches_fresh_gsnr_no_drift():
-    """A heavy loading then a light probe on the SAME (cached) network must give
-    the identical probe GSNR a fresh build would — proving effective_gain is reset."""
+def test_cached_network_is_handed_out_with_its_design_gains():
+    """GNPy lowers an amplifier's effective_gain in place when it saturates. The cached
+    network must not carry that into the next computation. The toy amplifiers never
+    saturate, so the drift is applied by hand."""
+    from gnpy.core.elements import Edfa
     from multilayer_optical_network.gnpy_adapter.adapter import compute_qot
     from multilayer_optical_network.gnpy_adapter.loading import Channel, LoadingState
     from multilayer_optical_network.model.assets import Direction
     from multilayer_optical_network.model.qot_results import QoTResultStore
 
-    probe = Channel(193.4e12, 100e9, None, MODE.id)
-    heavy = LoadingState(channels=tuple(
-        Channel(193.0e12 + i * 100e9, 100e9, None, MODE.id) for i in range(6)))
-    light = LoadingState(channels=(probe,))
+    S.clear_network_cache()
+    model = _toy_model()
 
-    # Fresh model, single light computation = ground truth.
-    fresh = _toy_model()
-    store_f = QoTResultStore()
-    g_fresh, _ = compute_qot(model=fresh, store=store_f, oms_sequence=("oms_syn",),
-                             direction=Direction.FORWARD, mode_id=MODE.id,
-                             loading=light, center_freq_hz=193.4e12)
+    def gsnr():
+        loading = LoadingState(channels=(Channel(193.4e12, 100e9, None, MODE.id),))
+        return compute_qot(model=model, store=QoTResultStore(), oms_sequence=("oms_syn",),
+                           direction=Direction.FORWARD, mode_id=MODE.id, loading=loading,
+                           center_freq_hz=193.4e12)[0].gsnr_db
 
-    # Same model reused: heavy first (ratchets gains), then the light probe.
-    reused = _toy_model()
-    store_r = QoTResultStore()
-    compute_qot(model=reused, store=store_r, oms_sequence=("oms_syn",),
-                direction=Direction.FORWARD, mode_id=MODE.id, loading=heavy,
-                center_freq_hz=193.4e12)
-    g_reuse, _ = compute_qot(model=reused, store=store_r, oms_sequence=("oms_syn",),
-                             direction=Direction.FORWARD, mode_id=MODE.id,
-                             loading=light, center_freq_hz=193.4e12)
-
-    assert g_reuse.gsnr_db == g_fresh.gsnr_db, (
-        f"cached reuse drifted: reuse={g_reuse.gsnr_db} fresh={g_fresh.gsnr_db}")
+    fresh = gsnr()
+    _eqpt, network = S.build_gnpy_network(model)
+    amps = [n for n in network.nodes if isinstance(n, Edfa)]
+    assert amps
+    for amp in amps:
+        amp.effective_gain -= 3.0
+    assert gsnr() == fresh
 
 
 def _toy_model_with_lightpaths(n_lp: int) -> NetworkModel:

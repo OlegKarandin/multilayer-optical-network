@@ -99,26 +99,22 @@ def test_nf_injection_can_drop_capacity_to_zero_when_margin_goes_negative():
     store.branch(sid)
     branch = store.current()
 
-    # A +20 dB NF bump should push margin well negative on any realistic span.
     report = inject_degradation(
         branch,
         store=QoTResultStore(),
         asset_id="amp_0_1_0",
-        nf_delta=20.0,
+        nf_delta=40.0,
     )
 
     branch_margin = branch.get_qot_state("lp0").margin_db
 
-    if branch_margin < 0:
-        # Margin gate: capacity must be 0, lightpath must appear in crossings.
-        assert branch.ip_link_capacity_gbps("ip0") == 0.0
-        assert "lp0" in report.crossings
-        # Routing: service is dropped because the link is down.
-        result = simulate_ip_routing(branch)
-        assert "svc0" in {d.service_id for d in result.dropped_services}
-    else:
-        # If somehow still feasible, at least confirm margin was lowered.
-        assert branch_margin < base_margin
+    assert branch_margin < 0
+    # Margin gate: capacity must be 0, lightpath must appear in crossings.
+    assert branch.ip_link_capacity_gbps("ip0") == 0.0
+    assert "lp0" in report.crossings
+    # Routing: service is dropped because the link is down.
+    result = simulate_ip_routing(branch)
+    assert "svc0" in {d.service_id for d in result.dropped_services}
 
     # Ground truth: the base snapshot's margin is unchanged.
     assert store.get(sid).get_qot_state("lp0").margin_db == base_margin

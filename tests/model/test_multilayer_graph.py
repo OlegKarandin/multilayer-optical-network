@@ -221,10 +221,7 @@ def _TM_helper():
 
 
 def _cheap_route_plus_distinct_route() -> NetworkModel:
-    """A cheap 1-hop A->B route and a distinct 2-hop A->C->B route. Driven with a
-    wide grid, the cheap route's lambda-variants exceed the raw-path budget, so a
-    naive (per-emission) budget never reaches the strictly-more-expensive 2-hop
-    route."""
+    """A cheap 1-hop A->B route and a distinct 2-hop A->C->B route."""
     n = NetworkModel(modes=ModeRegistry([_TM_helper()]))
     n.register_fiber_type(_FT("SSMF", 0.2))
     for a in ("aba", "abz", "aca", "acz", "cba", "cbz"):
@@ -238,18 +235,23 @@ def _cheap_route_plus_distinct_route() -> NetworkModel:
     return n
 
 
-def test_new_only_budget_not_starved_by_wavelength_variants():
-    """The distinct 2-hop route must be reachable even though >_PATH_BUDGET
-    lambda-variants of the cheaper 1-hop route precede it in weight order (they
-    would exhaust a raw-per-emission budget before the distinct route is seen)."""
-    from multilayer_optical_network.model.spectrum import SpectrumGrid
-    grid = SpectrumGrid(anchor_hz=191.4e12, spacing_hz=100e9, num_slots=80)
-    n = _cheap_route_plus_distinct_route()
-    g = build_layered_graph(n, grid=grid)
-    res = place_demands(n, g, FakeQot(15.0), src="A", dst="B",
-                        demand_gbps=100.0, policy="new_only", grid=grid)
-    routes = {p.new_lightpaths[0].oms_sequence for p in res if p.new_lightpaths}
-    assert ("oms-AC", "oms-CB") in routes, routes
+def test_new_only_budget_not_starved_by_layer_variants(monkeypatch):
+    """The same route enumerated on several layers counts once. Here the cheap route A-B
+    exists on three layers, and the budget has room for two distinct routes."""
+    from tests.model.small_networks import GRID, light, network
+    m = network("AB", "AC", "CB", "DE", "FG", "HI")
+    spares = ("oms_D_E", "oms_F_G", "oms_H_I")
+    for i, oms in enumerate(spares):             # slot i is free on spare i only
+        for slot in range(GRID.num_slots):
+            if slot != i:
+                light(m, f"{oms}-{slot}", oms, slot=slot)
+    g = build_layered_graph(m)
+    assert len(g.graph["slot_classes"]) == 3
+    monkeypatch.setattr(mg, "_PATH_BUDGET", 2)
+    res = place_demands(m, g, FakeQot(15.0), src="A", dst="B", demand_gbps=100.0,
+                        policy="new_only")
+    assert [r.oms_sequence for p in res for r in p.new_lightpaths] == [
+        ("oms_A_B",), ("oms_A_C", "oms_C_B")]
 
 
 def _two_parallel_oms_model() -> NetworkModel:
@@ -622,59 +624,32 @@ def _shared_oms_two_run_model() -> NetworkModel:
 
 
 def test_sibling_runs_sharing_an_oms_get_distinct_slots():
-    """Two runs in ONE placement can legitimately share a physical OMS (the
-    WLin/WLout split lets a later run re-enter a span an earlier one used). They are
-    different lightpaths, so they must NOT be assigned the same slot on that span —
-    accept-time assignment threads a placement-local extra_state to force them apart."""
-    grid = SpectrumGrid(anchor_hz=191.4e12, spacing_hz=100e9, num_slots=80)
-    n = _shared_oms_two_run_model()
-    g = build_layered_graph(n, grid=grid)
-    res = place_demands(n, g, FakeQot(15.0), src="A", dst="D",
-                        demand_gbps=100.0, policy="new_only", grid=grid)
-    two_run = [p for p in res if len(p.new_lightpaths) == 2]
-    assert two_run, "expected a two-run placement sharing an OMS"
-    for p in two_run:
-        a, b = p.new_lightpaths
-        if set(a.oms_sequence) & set(b.oms_sequence):
-            assert a.lam != b.lam, (a.oms_sequence, b.oms_sequence, a.lam)
-
-
-def test_no_returned_placement_double_books_a_slot_on_one_oms():
-    """Whatever comes back must be internally conflict-free: no two runs of one
-    placement may hold the same slot on a shared OMS."""
-    grid = SpectrumGrid(anchor_hz=191.4e12, spacing_hz=100e9, num_slots=4)
-    n = _shared_oms_two_run_model()
-    g = build_layered_graph(n, grid=grid)
-    res = place_demands(n, g, FakeQot(15.0), src="A", dst="D",
-                        demand_gbps=100.0, policy="new_only", grid=grid)
-    assert res
-    for p in res:
-        booked = set()
-        for r in p.new_lightpaths:
-            for oms_id in r.oms_sequence:
-                assert (oms_id, r.lam) not in booked, (p, oms_id, r.lam)
-                booked.add((oms_id, r.lam))
+    """Two runs of one placement can cross the same OMS. They are different lightpaths,
+    so they need different slots there."""
+    from tests.model.test_fill_policy import _runs_using, _shared_oms_mesh_model
+    n, grid = _shared_oms_mesh_model()
+    res = place_demands(n, build_layered_graph(n, grid=grid), FakeQot(15.0),
+                        src="C", dst="Z", demand_gbps=100.0, policy="new_only", k=20,
+                        grid=grid)
+    sharing = [runs for runs in (_runs_using(p, "oms_C_M") for p in res) if len(runs) == 2]
+    assert sharing, "expected a placement with two runs on oms_C_M"
+    assert all(a.lam != b.lam for a, b in sharing)
 
 
 def test_placement_rejected_for_want_of_a_slot_does_not_consume_budget(monkeypatch):
-    """A route with no assignable slot is infeasible, not 'examined'. If it burned a
-    _PATH_BUDGET slot, a saturated corridor could starve the frontier of the
-    structurally distinct routes that ARE placeable.
+    """A route with no assignable slot is infeasible, not 'examined'. If it used up
+    _PATH_BUDGET, a saturated corridor could hide the routes that are placeable."""
+    assign, rejected = mg._assign_slots, []
 
-    Forced by shrinking the grid to ONE slot: any two-run placement sharing an OMS then
-    has no second slot and must be rejected -- while the single-run route still comes
-    back, proving the frontier was not starved. `_PATH_BUDGET` is patched down to 2 so
-    the starvation would be visible if rejections consumed it."""
-    monkeypatch.setattr(mg, "_PATH_BUDGET", 2)
-    grid = SpectrumGrid(anchor_hz=191.4e12, spacing_hz=100e9, num_slots=1)
+    def no_slot_for_the_first_two(new_runs, spectrum, grid):
+        if len(rejected) < 2:
+            rejected.append(new_runs)
+            return None
+        return assign(new_runs, spectrum, grid)
+
+    monkeypatch.setattr(mg, "_assign_slots", no_slot_for_the_first_two)
+    monkeypatch.setattr(mg, "_PATH_BUDGET", 1)
     n = _shared_oms_two_run_model()
-    g = build_layered_graph(n, grid=grid)
-    res = place_demands(n, g, FakeQot(15.0), src="A", dst="D",
-                        demand_gbps=100.0, policy="new_only", grid=grid)
-    assert any(len(p.new_lightpaths) == 1 for p in res), res
-    for p in res:
-        booked = set()
-        for r in p.new_lightpaths:
-            for oms_id in r.oms_sequence:
-                assert (oms_id, r.lam) not in booked
-                booked.add((oms_id, r.lam))
+    res = place_demands(n, build_layered_graph(n), FakeQot(15.0), src="A", dst="D",
+                        demand_gbps=100.0, policy="new_only")
+    assert len(rejected) == 2 and len(res) == 1

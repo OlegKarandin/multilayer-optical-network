@@ -274,42 +274,34 @@ def test_protection_constraints_defaults_to_none(monkeypatch):
     assert all(c is None for c in seen)
 
 
-def test_protection_constraints_produce_srlg_disjoint_protected_service():
-    """End-to-end (real packer, no spy): with an SRLG that the naive
-    physical/link-disjoint pair would share, requesting basis=srlg protection
-    at build time must route the packer around it -- the exact design-time
-    precondition CLAUDE.md's scenario 1 depends on (SRLG-disjoint now,
-    risk-group-correlated later)."""
+def _services_sharing_the_duct(protection_constraints):
+    """Build an operating network where the two shortest A to B routes are separate spans
+    in one duct (an SRLG), and return the protected services whose legs share it."""
     from multilayer_optical_network.model.assets import SRLG
+    from multilayer_optical_network.model.plan import service_oms_sequence
     from multilayer_optical_network.model.solvers import check_disjointness
+    from tests.model.small_networks import network
 
-    m = _triangle()
-    # Every pair of the triangle's three OMS shares node 0's ROADM by
-    # construction; tag one non-endpoint span so a naive protection choice
-    # would collide on it while an SRLG-aware one must route around it.
-    fibers = sorted(f for f in m._fibers if f.startswith("fiber_1_2"))
-    assert fibers, "expected a 1<->2 fiber in the triangle topology"
-    m.add_srlg(SRLG(id="srlg-onetwo", asset_ids=tuple(fibers)))
+    m = network("AC", "CB", "AD", "DB", "AE", "EF", "FB")
+    m.add_srlg(SRLG(id="duct", asset_ids=("fiber_A_C_0", "fiber_A_D_0")))
+    built = build_operating_network(
+        m, seed=0, qot=ConstQot(), target_mean_util=0.5, max_util_cap=1.0,
+        protected_fraction=1.0, protection_constraints=protection_constraints,
+        max_iters=3, settle=lambda w: None).model
+    protected = [s for s in built.list_services() if s.protection_path]
+    assert protected, "expected protected services to check"
+    return [s.id for s in protected
+            if not check_disjointness(built, service_oms_sequence(built, s.working_path),
+                                      service_oms_sequence(built, s.protection_path),
+                                      "srlg", "srlg").disjoint]
 
-    res = build_operating_network(
-        m, seed=0, qot=ConstQot(), target_mean_util=0.5, max_util_cap=0.95,
-        protected_fraction=1.0,
-        protection_constraints={"basis": "srlg", "level": "srlg"},
-        settle=lambda w: None)
 
-    protected = [s for s in res.model.list_services() if s.protection_path]
-    assert protected, "expected at least one protected service to check"
-    for svc in protected:
-        a = tuple(res.model.get_lightpath(res.model.get_ip_link_lightpath_id(ip)).oms_sequence
-                  for ip in svc.working_path)
-        b = tuple(res.model.get_lightpath(res.model.get_ip_link_lightpath_id(ip)).oms_sequence
-                  for ip in svc.protection_path)
-        a_flat = tuple(oms for seq in a for oms in seq)
-        b_flat = tuple(oms for seq in b for oms in seq)
-        result = check_disjointness(res.model, a_flat, b_flat, "srlg", "srlg")
-        assert result.disjoint, (
-            f"service {svc.id} was provisioned sharing SRLG srlg-onetwo despite "
-            f"basis=srlg protection_constraints: shared={result.shared_groups}")
+def test_protection_constraints_produce_srlg_disjoint_protected_services():
+    """The design-time half of the core scenario: pairs that are SRLG-disjoint when the
+    network is built. The default (physical) build must fall into the shared duct, or
+    this would prove nothing."""
+    assert _services_sharing_the_duct(None)
+    assert _services_sharing_the_duct({"basis": "srlg", "level": "srlg"}) == []
 
 
 # ------------------------------------------------ real-adapter end-to-end (opt-in)

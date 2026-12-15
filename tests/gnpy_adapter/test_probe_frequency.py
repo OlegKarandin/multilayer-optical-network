@@ -55,19 +55,25 @@ def test_probe_selected_by_frequency():
     )
 
 
-def test_recompute_probes_each_lightpath_at_its_own_frequency():
-    # Three lightpaths on the same OMS. recompute must probe each at its OWN
-    # frequency: the center channel (193.4, both neighbors adjacent) carries more
-    # NLI than the edge channel (193.3, one neighbor at +100 GHz, one at +200).
+def test_recompute_matches_a_direct_probe_of_each_lightpath():
+    """Each lightpath must be probed at its own frequency with its neighbours lit: the
+    bulk recompute has to agree with compute_qot asked the same question directly."""
     model = _line_ab_model()
-    for lid, f in (("lp_edge", 193.3e12), ("lp_center", 193.4e12), ("lp_hi", 193.5e12)):
-        model.add_lightpath(Lightpath(id=lid, oms_sequence=("oms_A_B",),
+    freqs = (193.3e12, 193.4e12, 193.5e12)
+    for f in freqs:
+        model.add_lightpath(Lightpath(id=f"lp_{f}", oms_sequence=("oms_A_B",),
                                       mode_id=MODE, center_freq_hz=f))
     recompute_qot_under_loading(model=model, store=QoTResultStore(), loading=THREE)
 
-    g_edge = model.get_qot_state("lp_edge").gsnr_db
-    g_center = model.get_qot_state("lp_center").gsnr_db
-    assert g_center < g_edge - 1e-4, (
-        f"lightpaths must be probed at their own frequency: center {g_center:.5f} "
-        f"should be worse than edge {g_edge:.5f} dB (equal => same-freq bug)"
-    )
+    def direct(f, channels):
+        return min(compute_qot(model=model, store=QoTResultStore(),
+                               oms_sequence=("oms_A_B",), direction=d, mode_id=MODE,
+                               loading=LoadingState(channels), center_freq_hz=f)[0].gsnr_db
+                   for d in (Direction.FORWARD, Direction.BACKWARD))
+
+    for i, f in enumerate(freqs):
+        stored = model.get_qot_state(f"lp_{f}").gsnr_db
+        assert abs(stored - direct(f, THREE.channels)) < 1e-9
+        # ... and dropping a neighbour would give a visibly different answer.
+        two = tuple(c for j, c in enumerate(THREE.channels) if j != (i + 1) % 3)
+        assert abs(stored - direct(f, two)) > 1e-6

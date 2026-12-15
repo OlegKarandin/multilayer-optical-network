@@ -80,8 +80,8 @@ def test_band_edge_dummy_is_placed_below_and_stays_in_band():
 
 
 # ----------------------------------------------------------------- Step F
-def test_limiting_element_excludes_first_noise_transition():
-    """The limiting element must be a real finite→finite degradation.
+def test_limiting_element_is_the_worst_finite_degradation():
+    """The limiting element must be the largest real (finite→finite) degradation.
 
     Under the bug the first amplifier's ``inf → finite`` delta (= ``-inf``) always
     wins the ``min`` and is reported as limiting. The corrected diagnostic ignores
@@ -96,10 +96,9 @@ def test_limiting_element_excludes_first_noise_transition():
     assert state.limiting_element_id is not None
     chosen = next(s for s in bd.snapshots
                   if s.element_id == state.limiting_element_id)
-    assert math.isfinite(chosen.gsnr_delta_db), (
-        f"limiting element {state.limiting_element_id!r} has non-finite delta "
-        f"{chosen.gsnr_delta_db} — the first-noise inf transition leaked in"
-    )
+    finite = [s.gsnr_delta_db for s in bd.snapshots if math.isfinite(s.gsnr_delta_db)]
+    assert chosen.gsnr_delta_db == min(finite)
+    assert finite.index(min(finite)) > 0, "the worst must not simply be the first"
 
 
 # ----------------------------------------------------------------- Step G

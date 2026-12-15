@@ -285,11 +285,25 @@ def test_unprotected_first_time_routing_menu(diamond_service):
     assert res.status in (SolverStatus.SOLUTION, SolverStatus.PARTIAL)
     assert res.candidates                              # a menu of candidates
     assert all("cost_vector" in vars(c) or hasattr(c, "cost_vector") for c in res.candidates)
-    # sorted ascending by scalar:
-    assert res.candidates == tuple(sorted(res.candidates,
-        key=lambda c: c.cost_vector["scalar"]))
     assert len(model.list_lightpaths()) == lps_before   # no-consume
     assert len(model.list_ip_links()) == ipl_before
+
+
+def test_menu_is_ranked_by_the_callers_weights():
+    """Routes are found shortest first. Rewarding spectrum use must turn the menu round."""
+    from tests.model.small_networks import ConstQot, network, serve
+    m = network("AB", "AC", "CB")
+    serve(m, "s", "A", "B")
+
+    def hops(spectrum_weight):
+        weights = dict.fromkeys(("transponders", "max_util", "dropped_traffic",
+                                 "added_latency", "total_margin", "services_at_risk"), 0.0)
+        res = route_service(m, ConstQot(), "s",
+                            weights={**weights, "spectrum_used": spectrum_weight})
+        return [sum(len(r.oms_sequence) for r in c.new_lightpaths) for c in res.candidates]
+
+    assert hops(1.0)[0] == 1 and hops(1.0) == sorted(hops(1.0))
+    assert hops(-1.0)[-1] == 1 and hops(-1.0) == sorted(hops(-1.0), reverse=True)
 
 
 def test_protected_returns_disjoint_pair_menu(diamond_service_two_routes):
