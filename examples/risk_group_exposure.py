@@ -2,7 +2,7 @@
 runtime hazard reveals was correlated all along.
 
 Deterministic and seeded: loads the packaged german_17 reference network
-(46 routers, prebuilt to 45 lightpaths / 88 services -- see
+(17 routers, prebuilt to 46 lightpaths / 88 services -- see
 `multilayer_optical_network.data.reference_state`) instead of rebuilding it
 against GNPy, so this runs in well under a second. MCP-free: everything here
 is a direct call into the library, the same one `pip install

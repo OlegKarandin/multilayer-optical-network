@@ -21,7 +21,9 @@ jobs:
         run: pip install .[dev]
 
       - name: Run tests
-        run: pytest tests/ -v
+        # Empty pythonpath: test the installed package, not src/, so that data
+        # files missing from the wheel fail here.
+        run: pytest tests/ -v -o pythonpath=
 
   lint:
     runs-on: ubuntu-latest

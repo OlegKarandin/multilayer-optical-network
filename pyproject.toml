@@ -37,6 +37,9 @@ multilayer_optical_network = ["data/*.yaml", "data/*.json", "py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Test this checkout, not a copy installed in the environment. CI overrides this
+# to test the installed package, so that missing package data is caught.
+pythonpath = ["src"]
 addopts = "-ra --strict-markers"
 
 [tool.ruff.lint.per-file-ignores]
