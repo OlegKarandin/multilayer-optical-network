@@ -144,6 +144,13 @@ after every step, not only at the end.
 **Example:** `lp-cand-d0000-0` got `oms_0_1` at 191.4 THz, the first slot of the grid.
 **Where:** `solve_rsa` in `model/allocation.py`.
 
+## Self-check
+**What it is:** the model testing its own consistency: it works its rules out again from the raw records and
+stops at the first broken one. On in the tests, off in normal use.
+**Example:** after a fibre is marked failed, every lightpath that needs it, in either direction, must be down;
+if one is still up, `inject_failure` stops with `up_despite_failure` and the lightpath's id.
+**Where:** `model/self_check.py` (optical rules, the switch), `model/self_check_ip.py` (IP and solver rules).
+
 ## Service
 **What it is:** a traffic demand between two routers, with a working path and, if protected, a protection
 path. Both are lists of IP links.

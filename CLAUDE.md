@@ -80,6 +80,7 @@ src/multilayer_optical_network/
     ip_routing.py, objective.py simulate_ip_routing, evaluate_objective
     whatif.py                   threshold sweep, inject_degradation / inject_failure, sensitivity
     plan.py, validate.py, commit.py, violations.py
+    self_check.py, self_check_ip.py   the model tests its own consistency (off by default)
     topology_import.py, optical_topology_import.py, traffic.py, scenario.py
   gnpy_adapter/
     adapter.py                  compute_qot, recompute_qot_under_loading (the only GNPy caller)
@@ -188,6 +189,12 @@ couplings directly. Any change touching modes, lightpaths or grooming needs one.
 - **Tests:** `pytest tests/` is the default suite. `OPTICAL_NET_RUN_GNPY_E2E=1`
   enables the slow real-GNPy end-to-end and ground-truth tests. Tests are
   deterministic and seeded: same inputs, same outputs.
+- **Self-check:** the suite runs with it on; a broken rule stops with `SelfCheckError` and typed
+  records. Elsewhere: `OPTICAL_NET_SELF_CHECK=1`, or `self_check.switched(True)`;
+  `self_check.broken_rules(model)` only reports. A new mutator ends with the one-line hook the
+  others have, a new solver gets `@checked(...)`. Its rules read raw records and never call the code
+  they check. `OPTICAL_NET_SELF_CHECK=0` turns it off for the suite; a test that builds an impossible
+  network on purpose is marked `no_self_check(reason=...)`.
 - **Solver tests** assert *a* feasible result where one is known to exist and
   `no_solution` where none does, never optimality.
 - **Lint:** `ruff==0.15.15`, pinned in both `pyproject.toml` and CI. Unpinned,

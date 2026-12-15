@@ -17,32 +17,37 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
 ```
 
 ## Now
-- Merged into local `master` 2026-12-15, not pushed: the notes, fixes for all 13 reviewed bugs (routing under
-  failures, protected pairs, reserved capacity, multi-step repair plans), repaired tests, and a rebuilt
-  `german_17` (same 88 demands on 28 lightpaths instead of 46). Version is still 0.2.3.
-- The server uses v0.2.3, without these fixes. Its 96 tests pass against the new code (measured locally).
-- The local folder is to be renamed to `multilayer-optical-network`: close everything open in it, then run
-  `rename-simulator-folder.ps1` in the parent folder.
+- Local `master`, not pushed: the notes, fixes for the 13 reviewed bugs, repaired tests, and a rebuilt
+  `german_17` (88 demands on 28 lightpaths). Version is still 0.2.3.
+- Self-check mode is finished on branch `self-check`, not merged. The model tests its own consistency after
+  every change, failure, recompute and solver answer, and stops at the first broken rule. Brought back one at a
+  time, 6 of 7 old bugs were caught (measured). It cannot see a wrong "no solution" or a wrong status word.
+- It also led to eight problems in the present code, none fixed. The main ones: `solve_allocation` ignores a
+  demand's `avoid`; a pair called disjoint can sit inside one risk group that names a lightpath;
+  `solve_allocation` can say `solution` for a lightpath that is down. Script: `found.py`, see the last table.
+- The server uses v0.2.3, without any of this. The local folder still has the old name: close everything open
+  in it, then run `rename-simulator-folder.ps1` in the parent folder.
 
 ## Next
-1. Self-check mode: the model tests its own consistency. Handed to a separate session; nothing written yet.
-2. Make two-way lightpaths real, then rebuild `german_17` once. Wavelength occupied in both directions, in slot
-   booking and in signal quality (the return direction now uses the forward fibre's channels); `german_17`
-   breaks this in 3 places (measured). Full data rate in each direction: 12 of its 28 links stop being full.
+1. Merge `self-check`, then fix the eight problems.
+2. Make two-way lightpaths real, then rebuild `german_17` once: wavelength occupied in both directions, in slot
+   booking and signal quality (`german_17` breaks this in 3 places, measured), and the full data rate in each
+   direction. Then set `WAVELENGTH_TAKEN_IN_BOTH_DIRECTIONS = True` in `model/self_check.py`.
 3. More bug hunts, each from a different angle, starting with random sequences of operations.
-4. Push, let GitHub test the installed package (not checked locally: the install failed), release 0.3.0.
+4. Push, let GitHub test the installed package, release 0.3.0.
 5. The server stays on v0.2.3 for now: moving means rebuilding the client's saved networks.
 
 ## Waiting for the user
-1. Push and release 0.3.0 after the steps above? It needs a temporary bypass of the branch protection.
-2. Write the postponed test that compares our GNPy adapter with GNPy run directly? Recommended: today's tests
-   compare the adapter with itself, which once let two physics bugs through. Cost: a slow, opt-in test.
-3. Give `german_17` shared-risk groups (SRLGs)? It has none. Cost: inventing or sourcing them, and a rebuild.
+1. Merge `self-check`, and fix the eight problems before the two-way change? Recommended.
+2. Push and release 0.3.0 after the steps above? It needs a temporary bypass of the branch protection.
+3. Write the postponed test comparing our GNPy adapter with GNPy run directly? Recommended; slow, opt-in.
+4. Give `german_17` shared-risk groups (SRLGs)? It has none. Cost: inventing or sourcing them, and a rebuild.
 
 ## How to run and check
 - Tests: `conda run -n multilayer-optical-mcp python -m pytest tests/`. They import this checkout's `src/`;
   GitHub tests the installed package instead. Scripts outside pytest need `PYTHONPATH=src`.
-- Full suite: 747 passed, 2 skipped, 35-60 s on the laptop (measured 2026-12-15).
+- Full suite on `self-check`: 935 passed, 2 skipped, 61 s; 57 s with `OPTICAL_NET_SELF_CHECK=0` (measured
+  2026-12-15).
 - The 2 skipped tests need `OPTICAL_NET_RUN_GNPY_E2E=1`; they build a network with real GNPy.
 - Lint: `conda run -n multilayer-optical-mcp python -m ruff check .` (clean, 2026-12-15).
 - Before installing this repo into another environment, delete its `build/` folder: a leftover one once
@@ -56,4 +61,4 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
 | Reference network and its prebuilt state | `src/multilayer_optical_network/data/` |
 | Old plans, designs, measurements | `docs/` (local only, not in git) |
 | Bug hunt and test review of 2026-12-15 | `docs/reviews-2026-12-15/` (local only) |
-| Last full list of open work, 2026-07-25 | `git show f2ff8d2^:docs/2026-07-19-open-todos.md` |
+| The eight problems, shown by a script | `docs/reviews-2026-12-15/self-check-findings/` (local only) |
