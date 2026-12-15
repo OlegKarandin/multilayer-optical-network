@@ -37,7 +37,7 @@ from .spectrum import (
 )
 from .multilayer_graph import build_layered_graph, NewLightpathRun, Placement
 from .multilayer_disjoint import search_pairs
-from .placement_common import _lever, _status, _harvest_placements
+from .placement_common import _forbidden_assets, _lever, _status, _harvest_placements
 from . import objective as _objective
 from ..gnpy_adapter.loading import Channel, LoadingState
 from ..gnpy_adapter.adapter import compute_qot, harvest_qot, harvest_cache_key
@@ -258,8 +258,12 @@ class AllocationPlacement:
     new_lightpaths: Tuple[NewLightpathRun, ...]
     protection_reused: Tuple[str, ...] = ()        # protected demands only
     protection_new: Tuple[NewLightpathRun, ...] = ()
+    # What the working path carries of the demand, and what is missing. Both count a new
+    # lightpath that turned out infeasible (named in AllocationResult.violations) as
+    # carrying nothing.
     restored_gbps: float = 0.0
     shortfall_gbps: float = 0.0
+    protection_shortfall_gbps: float = 0.0         # the same for the protection path
 
 
 @dataclass(frozen=True)
@@ -606,7 +610,8 @@ def solve_allocation(
     reachable (costing no transponder) and lights a new lightpath otherwise
     (costing one transponder per new-run endpoint, gated on spare inventory). A
     protected demand gets a disjoint working+protection pair under the demand's
-    basis/level. Never aborts — inventory/feasibility/route misses are typed
+    basis/level. `constraints["avoid"]` (assets, srlgs, risk_groups) is honoured per demand,
+    as in `solve_rsa`. Never aborts — inventory/feasibility/route misses are typed
     `unplaced` entries yielding `partial`/`no_solution`.
 
     `weights` here is PER-DEMAND PLACEMENT PRIORITY: maps a demand id to an
@@ -638,9 +643,16 @@ def _carries_all(p: Placement) -> bool:
     return p.shortfall_gbps <= 0.0
 
 
+def _delivered(work: NetworkModel, seeded, placement: Placement) -> Tuple[float, float]:
+    """(carried, missing) Gbps of a placement on *work*, after its new lightpaths got their
+    exact signal quality: accepted on an estimate, one can turn out to be down."""
+    if any(not work.get_qot_state(lp_id).mode_feasible for lp_id, _ in seeded):
+        return 0.0, placement.restored_gbps + placement.shortfall_gbps
+    return placement.restored_gbps, placement.shortfall_gbps
+
+
 @checked(allocation_rules)
-def _pack(
-    model: NetworkModel, qot: QotEvaluator, demands: Sequence[dict],
+def _pack(    model: NetworkModel, qot: QotEvaluator, demands: Sequence[dict],
     spare_inventory: Dict[str, int],
     weights: Optional[Dict[str, float]],
     fill_policy: FillPolicy = FillPolicy.FULL,
@@ -716,7 +728,8 @@ def _pack(
         # a groomed leg bottlenecks the WHOLE demand. Filtering must narrow the search,
         # never remove the only answer, so fall back to the unfiltered graph (degraded
         # grooms included) when it leaves nothing, or leaves no disjoint pair.
-        g = build_layered_graph(work, grid=grid, min_residual_gbps=gbps)
+        avoid = _forbidden_assets(work, (d.get("constraints") or {}).get("avoid"))
+        g = build_layered_graph(work, avoid, grid=grid, min_residual_gbps=gbps)
         if protected:
             basis, level, be = _demand_constraints(d)
 
@@ -728,7 +741,7 @@ def _pack(
 
             found = _search(g)
             if not found.pairs:
-                found = _search(build_layered_graph(work, grid=grid))
+                found = _search(build_layered_graph(work, avoid, grid=grid))
             if not found.any_route:
                 unplaced.append((did, "no feasible route"))
                 continue
@@ -790,21 +803,22 @@ def _pack(
                 lp_id, _stale_state = all_seeded[i]
                 all_seeded[i] = (lp_id, work.get_qot_state(lp_id))
             _dec_inv(inv, need)
-            degraded |= max(pair.working.shortfall_gbps,
-                            pair.protection.shortfall_gbps) > 0.0
+            restored, shortfall = _delivered(work, seeded_working, pair.working)
+            _, protection_shortfall = _delivered(work, seeded_protection, pair.protection)
+            degraded |= max(shortfall, protection_shortfall) > 0.0
             placements.append(AllocationPlacement(
                 demand_id=did, lever=_lever(pair.working),
                 reused_lightpaths=pair.working.reused_lightpaths,
                 new_lightpaths=pair.working.new_lightpaths,
                 protection_reused=pair.protection.reused_lightpaths,
                 protection_new=pair.protection.new_lightpaths,
-                restored_gbps=pair.working.restored_gbps,
-                shortfall_gbps=pair.working.shortfall_gbps))
+                restored_gbps=restored, shortfall_gbps=shortfall,
+                protection_shortfall_gbps=protection_shortfall))
         else:
             cands = _harvest_alloc(work, qot, g, src, dst, gbps, fill_policy=fill_policy,
                                    grid=grid, stop_when=_carries_all)
             if not cands:
-                cands = _harvest_alloc(work, qot, build_layered_graph(work, grid=grid),
+                cands = _harvest_alloc(work, qot, build_layered_graph(work, avoid, grid=grid),
                                        src, dst, gbps, fill_policy=fill_policy, grid=grid,
                                        stop_when=_carries_all)
             if not cands:
@@ -840,13 +854,13 @@ def _pack(
                 lp_id, _stale_state = all_seeded[i]
                 all_seeded[i] = (lp_id, work.get_qot_state(lp_id))
             _dec_inv(inv, need)
-            degraded |= pick.shortfall_gbps > 0.0
+            restored, shortfall = _delivered(work, seeded_pick, pick)
+            degraded |= shortfall > 0.0
             placements.append(AllocationPlacement(
                 demand_id=did, lever=_lever(pick),
                 reused_lightpaths=pick.reused_lightpaths,
                 new_lightpaths=pick.new_lightpaths,
-                restored_gbps=pick.restored_gbps,
-                shortfall_gbps=pick.shortfall_gbps))
+                restored_gbps=restored, shortfall_gbps=shortfall))
 
     # Final corrective re-seed: a safety net, now largely redundant with the
     # per-iteration re-seed above (each iteration already leaves every

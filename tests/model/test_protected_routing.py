@@ -6,7 +6,7 @@ from multilayer_optical_network.data import reference_topology
 from multilayer_optical_network.model.allocation import (
     solve_allocation, solve_allocation_model, solve_rsa,
 )
-from multilayer_optical_network.model.assets import SRLG
+from multilayer_optical_network.model.assets import SRLG, RiskGroup
 from multilayer_optical_network.model.modes import default_modes
 from multilayer_optical_network.model.plan import Plan
 from multilayer_optical_network.model.qot_results import QoTResultStore
@@ -15,9 +15,11 @@ from multilayer_optical_network.model.solvers import (
     SolverStatus, check_disjointness, compute_disjoint_paths,
 )
 from multilayer_optical_network.model.validate import (
-    ViolationType, _protection_oversubscription_findings, _spectrum_clash_findings,
+    ViolationType, _disjointness_findings, _protection_oversubscription_findings,
+    _spectrum_clash_findings,
     validate_plan,
 )
+from multilayer_optical_network.model.views import allocation_result_dict
 from multilayer_optical_network.topology_loader import load_model_from_topology_file
 from tests.model.small_networks import (
     ONLY_100G, ConstQot, fill_span, light, network, new_routes, serve,
@@ -222,3 +224,96 @@ def test_a_partly_carried_demand_is_partial():
                            spare_inventory={"A": 9, "B": 9})
     assert [p.shortfall_gbps for p in res.placements] == [150.0]
     assert res.status is SolverStatus.PARTIAL
+
+
+# --- risk groups that name a lightpath or an IP link (a transponder that may fail)
+
+@pytest.mark.parametrize("name", ["lp-ab", "ip-ab"])
+@pytest.mark.parametrize("group, basis", [(RiskGroup, "risk_group"), (SRLG, "srlg")])
+def test_a_pair_inside_a_group_that_names_its_lightpath_is_not_disjoint(name, group, basis):
+    m = network("AB", "BC", "CA")
+    light(m, "ab", "oms_A_B")
+    getattr(m, "add_risk_group" if group is RiskGroup else "add_srlg")(
+        group("zone", (name, "fiber_A_C_0")))
+    serve(m, "s", "A", "B")
+    result = route_service(m, ConstQot(), "s", protected=True, basis=basis, top_n=50)
+    assert result.pairs
+    for pair in result.pairs:
+        legs = (pair.working, pair.protection)
+        reuses = [leg for leg in legs if "lp-ab" in leg.reused_lightpaths]
+        via_c = [leg for leg in legs if any("oms_A_C" in r.oms_sequence
+                                            for r in leg.new_lightpaths)]
+        assert not (reuses and via_c), pair
+
+
+def test_validation_sees_a_group_that_names_a_lightpath():
+    m = network("AB", "BC", "CA")
+    light(m, "ab", "oms_A_B")
+    light(m, "acb", "oms_A_C", "oms_C_B")
+    serve(m, "s", "A", "B", working=("ip-ab",), protection=("ip-acb",))
+    assert _disjointness_findings(m, "risk_group", "link") == []
+    m.add_risk_group(RiskGroup("zone", ("lp-ab", "fiber_A_C_0")))
+    (_, service, detail), = _disjointness_findings(m, "risk_group", "link")
+    assert (service, detail["shared_groups"]) == ("s", ["zone"])
+
+
+# --- what solve_allocation says about each demand
+
+def allocate(m, qot, inventory=9, **demand):
+    demand = {"id": "d", "src": "A", "dst": "B", "demand_gbps": 100.0, **demand}
+    return solve_allocation_model(m, qot, [demand], dict.fromkeys("ABC", inventory))
+
+
+@pytest.mark.parametrize("avoid", [
+    {"assets": ["fiber_A_B_0"]}, {"srlgs": ["duct"]}, {"risk_groups": ["zone"]}])
+@pytest.mark.parametrize("lit", [False, True])
+def test_allocation_avoids_what_the_demand_asks(avoid, lit):
+    m = network("AB", "BC", "CA")
+    m.add_srlg(SRLG("duct", ("fiber_A_B_0",)))
+    m.add_risk_group(RiskGroup("zone", ("fiber_A_B_0",)))
+    if lit:
+        light(m, "ab", "oms_A_B")
+    result, _ = allocate(m, ConstQot(), constraints={"avoid": avoid})
+    (p,) = result.placements
+    assert p.reused_lightpaths == ()
+    assert [r.oms_sequence for r in p.new_lightpaths] == [("oms_A_C", "oms_C_B")]
+
+
+def test_protected_allocation_avoids_what_the_demand_asks():
+    m = network("AB", "BC", "CA")
+    result, _ = allocate(m, ConstQot(), protected=True,
+                         constraints={"avoid": {"assets": ["fiber_A_B_0"]}})
+    assert result.status is SolverStatus.NO_SOLUTION
+
+
+def test_allocation_reports_what_the_protection_path_cannot_carry():
+    m = network("AB", "BC", "CA")
+    light(m, "ab", "oms_A_B", mode="400G")
+    light(m, "ac", "oms_A_C")
+    light(m, "cb", "oms_C_B")
+    result, _ = allocate(m, ConstQot(0.0), inventory=0, protected=True, demand_gbps=300.0)
+    (p,) = result.placements
+    assert result.status is SolverStatus.PARTIAL
+    assert (p.shortfall_gbps, p.protection_shortfall_gbps) == (0.0, 200.0)
+    assert allocation_result_dict(result)["placements"][0]["protection_shortfall_gbps"] == 200.0
+
+
+class OptimisticQot(ConstQot):
+    """The estimate just passes the 5 dB requirement plus 0.5 dB margin; the exact value
+    does not."""
+    def __init__(self):
+        super().__init__(5.4)
+
+    def compose_gsnr(self, oms_sequence, direction, mode_id, slot):
+        return 5.55
+
+
+@pytest.mark.parametrize("protected, expected", [(False, (100.0, 0.0)), (True, (100.0, 100.0))])
+def test_allocation_does_not_count_a_lightpath_that_turns_out_to_be_down(protected, expected):
+    m = network("AB", "BC", "CA")
+    result, work = allocate(m, OptimisticQot(), protected=protected)
+    (p,) = result.placements
+    assert work.ip_link_capacity_gbps(work.list_ip_links()[0].id) == 0.0
+    assert result.status is SolverStatus.PARTIAL
+    assert p.restored_gbps == 0.0
+    assert (p.shortfall_gbps, p.protection_shortfall_gbps) == expected

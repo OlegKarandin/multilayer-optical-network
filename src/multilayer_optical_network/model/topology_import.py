@@ -27,6 +27,7 @@ from .ip_assets import Router
 from .modes import ModeRegistry
 from .network import NetworkModel
 from .optical_topology_import import SSMF_LOSS_COEF_DB_PER_KM, populate_optical
+from .spectrum import SpectrumGrid
 
 
 def model_from_abstract_graph(
@@ -37,7 +38,7 @@ def model_from_abstract_graph(
 ) -> NetworkModel:
     """Build a NetworkModel (optical layer plus one router per node) from an
     abstract node/edge graph."""
-    n = NetworkModel(modes=modes)
+    n = NetworkModel(modes=modes, grid=SpectrumGrid.default())
     populate_optical(n, graph, fiber_loss_coef_db_per_km)
     for node in graph["nodes"]:
         n.add_router(Router(id=f"router_{node['id']}", site=str(node["id"])))

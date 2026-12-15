@@ -13,7 +13,7 @@ from typing import Dict, Iterable, Iterator, List, Optional, Tuple
 
 from .network import NetworkModel
 from .multilayer_graph import Placement, lpe_edges
-from .exposure import path_basis_keys, split_shared_keys
+from .exposure import lightpath_names, path_basis_keys, split_shared_keys
 from .placement_common import _harvest_placements
 from .spectrum import (
     FillPolicy, SpectrumGrid, build_spectrum_state, first_fit_slot, reserve,
@@ -37,7 +37,8 @@ def placement_footprint_keys(model: NetworkModel, placement: Placement, *,
     for run in placement.new_lightpaths:
         oms_seq += list(run.oms_sequence)
     return path_basis_keys(model, tuple(oms_seq), basis=basis, level=level,
-                           endpoints=endpoints)
+                           endpoints=endpoints,
+                           names=lightpath_names(model, placement.reused_lightpaths))
 
 
 @dataclass(frozen=True)

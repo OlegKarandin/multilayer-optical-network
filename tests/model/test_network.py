@@ -322,3 +322,17 @@ def test_add_srlg_rejects_duplicate_id():
     with pytest.raises(ValueError, match="already exists"):
         n.add_srlg(SRLG(id="srlg1", asset_ids=("amp1",)))
     assert n.get_srlg_members("srlg1") == ("f1",)
+
+
+def test_add_ip_link_rejects_a_lightpath_between_other_sites():
+    n = _model_with_service()
+    n.add_router(Router(id="R-C", site="C"))
+    with pytest.raises(ValueError, match="lightpath 'lp1' connects 'A' and 'B'"):
+        n.add_ip_link(IPLink(id="ip2", a_router="R-A", z_router="R-C", lightpath_id="lp1"))
+    assert [link.id for link in n.list_ip_links()] == ["ip1"]
+
+
+def test_add_ip_link_accepts_either_orientation():
+    n = _model_with_service()
+    n.add_ip_link(IPLink(id="ip2", a_router="R-B", z_router="R-A", lightpath_id="lp1"))
+    assert n.get_ip_link("ip2").a_router == "R-B"

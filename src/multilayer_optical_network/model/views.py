@@ -199,6 +199,7 @@ def _allocation_placement(p) -> dict:
         "protection_new": [_new_lp_run(r) for r in p.protection_new],
         "restored_gbps": p.restored_gbps,
         "shortfall_gbps": p.shortfall_gbps,
+        "protection_shortfall_gbps": p.protection_shortfall_gbps,
     }
 
 

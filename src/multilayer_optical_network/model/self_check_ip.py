@@ -378,17 +378,16 @@ def overloads(model: "NetworkModel") -> Iterator[BrokenRule]:
 def _new_overloads(before: "NetworkModel", after: "NetworkModel",
                    result) -> Iterator[BrokenRule]:
     """Overloads that *before* did not have, or had less of, and that the answer does not
-    admit: a demand carried only in part overloads its links by design, and a lightpath
-    that turned out infeasible is named in `violations`."""
+    admit: a path that carries a demand only in part overloads its links by design."""
     old = {(r.asset_id, r.detail["from_router"]): r.detail["load_gbps"]
            for r in overloads(before)}
-    infeasible = {v.asset_id for v in result.violations}
-    admitted = {link.id for link in after._ip_links.values()
-                if link.lightpath_id in infeasible}
+    admitted: Set[str] = set()
     for p in result.placements:
         svc = after._services.get(p.demand_id)
         if svc is not None and p.shortfall_gbps > 0:
-            admitted.update(svc.working_path, svc.protection_path)
+            admitted.update(svc.working_path)
+        if svc is not None and p.protection_shortfall_gbps > 0:
+            admitted.update(svc.protection_path)
     for r in overloads(after):
         known = old.get((r.asset_id, r.detail["from_router"]), 0.0)
         if r.asset_id not in admitted and r.detail["load_gbps"] > known + _LOAD_TOLERANCE_GBPS:

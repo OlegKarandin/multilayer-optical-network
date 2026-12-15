@@ -26,7 +26,6 @@ from multilayer_optical_network.model.solvers import (
     DisjointnessResult, OmsPath, RoutingResult, SolverStatus, compute_disjoint_paths,
     compute_paths,
 )
-from multilayer_optical_network.model.validate import Violation, ViolationType
 from tests.model.small_networks import GRID, ConstQot, light, network, serve
 
 SOLUTION = SolverStatus.SOLUTION
@@ -370,21 +369,24 @@ def test_allocation_that_says_it_carries_only_part():
     assert alloc(before, after, reuse(shortfall=150.0), demands=[AB]) == []
 
 
-def test_allocation_that_reports_its_lightpath_as_infeasible():
-    """The exact signal quality, computed after acceptance, can fall short of the estimate;
-    the answer then names the lightpath in `violations`."""
+def test_allocation_over_a_lightpath_that_is_down():
     before, after = ab_network(), ab_network()
     serve(after, "d", "A", "B", working=("ip-ab",))
     after._qot_state["lp-ab"] = replace(after._qot_state["lp-ab"], margin_db=-0.1)
-    finding = Violation(type=ViolationType.MODE_INFEASIBLE, state_index=0, asset_id="lp-ab",
-                        detail={}, transient=False)
+    new = AllocationPlacement("d", "", (), (run("oms_A_B"),))
+    assert alloc(before, after, new, demands=[AB]) == [Rule.OVERLOAD]
+    assert alloc(before, after, replace(new, shortfall_gbps=100.0), demands=[AB]) == []
 
-    def answer(*violations):
-        return broken(self_check_ip.allocation_rules,
-                      (AllocationResult(SOLUTION, violations=violations), after), before,
-                      demands=[AB])
-    assert answer() == [Rule.OVERLOAD]
-    assert answer(finding) == []
+
+@pytest.mark.parametrize("admits, expected", [
+    ("protection_shortfall_gbps", []), ("shortfall_gbps", [Rule.OVERLOAD])])
+def test_each_path_answers_for_its_own_shortfall(admits, expected):
+    before = ring()
+    after = before.clone()
+    serve(after, "d", "A", "B", gbps=300.0, protection=("ip-ab",))
+    answer = AllocationPlacement("d", "", (), (run("oms_A_D", "oms_D_C", "oms_C_B"),),
+                                 ("lp-ab",), **{admits: 200.0})
+    assert alloc(before, after, answer, demands=[AB]) == expected
 
 
 def test_overload_that_was_there_before():

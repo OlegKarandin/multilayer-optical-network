@@ -30,6 +30,7 @@ from typing import Any, Dict, List
 from .assets import Amplifier, Fiber, FiberType, OMS, ROADM, Transceiver
 from .modes import ModeRegistry
 from .optical_network import OpticalNetworkModel
+from .spectrum import SpectrumGrid
 
 
 def split_link_into_spans(
@@ -159,7 +160,7 @@ def optical_model_from_abstract_graph(
     """Build a standalone, IP-free OpticalNetworkModel from an abstract node/edge
     graph. Importing this module pulls in zero IP-layer modules — see the
     isolation test in tests/model/test_optical_topology_import.py."""
-    n = OpticalNetworkModel(modes=modes)
+    n = OpticalNetworkModel(modes=modes, grid=SpectrumGrid.default())
     populate_optical(n, graph, fiber_loss_coef_db_per_km)
     return n
 

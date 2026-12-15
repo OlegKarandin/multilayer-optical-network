@@ -7,7 +7,9 @@ from multilayer_optical_network.model.assets import (
 )
 from multilayer_optical_network.model.modes import ModeRegistry
 from multilayer_optical_network.model.network import NetworkModel
+from multilayer_optical_network.model.optical_topology_import import optical_model_from_abstract_graph
 from multilayer_optical_network.model.spectrum import SpectrumGrid
+from multilayer_optical_network.model.topology_import import model_from_abstract_graph
 
 
 def _base(grid=None) -> NetworkModel:
@@ -52,3 +54,25 @@ def test_add_lightpath_skips_grid_check_when_no_grid():
     n.add_lightpath(Lightpath(id="lp", oms_sequence=("oms1",),
                               mode_id="100G-QPSK", center_freq_hz=200.0e12))
     assert n.get_lightpath("lp").center_freq_hz == 200.0e12
+
+
+def test_add_lightpath_rejects_a_frequency_between_two_channels():
+    n = _base(grid=SpectrumGrid.default())
+    with pytest.raises(ValueError, match="between"):
+        n.add_lightpath(Lightpath(id="lp", oms_sequence=("oms1",),
+                                  mode_id="100G-QPSK", center_freq_hz=193.14e12))
+    assert n.list_lightpaths() == ()
+
+
+@pytest.mark.parametrize("build", [model_from_abstract_graph, optical_model_from_abstract_graph])
+@pytest.mark.parametrize("freq", [193.14e12, 200.0e12])
+def test_an_imported_network_accepts_only_channels_of_the_grid(build, freq):
+    n = build({"nodes": [{"id": "A"}, {"id": "B"}],
+               "edges": [{"src": "A", "dst": "B", "length_km": 80.0}]},
+              modes=_base().modes)
+    n.add_lightpath(Lightpath(id="ok", oms_sequence=("oms_A_B",),
+                              mode_id="100G-QPSK", center_freq_hz=193.1e12))
+    for model in (n, n.clone()):
+        with pytest.raises(ValueError):
+            model.add_lightpath(Lightpath(id="lp", oms_sequence=("oms_A_B",),
+                                          mode_id="100G-QPSK", center_freq_hz=freq))

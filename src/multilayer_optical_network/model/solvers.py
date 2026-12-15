@@ -462,6 +462,8 @@ def check_disjointness(
     *,
     endpoints_a: "tuple[str, str] | None" = None,
     endpoints_b: "tuple[str, str] | None" = None,
+    names_a: frozenset = frozenset(),
+    names_b: frozenset = frozenset(),
 ) -> DisjointnessResult:
     """Audit whether two existing OMS-sequence paths are disjoint under a named
     basis/level. Returns shared assets/groups when they are not. Always a
@@ -478,11 +480,15 @@ def check_disjointness(
     footprint_keys/disjoint_pairs' `endpoints` kwarg, the fix for the identical
     mechanism in the layered engine. Omitted (None), the prior positional-
     inference behavior is preserved for callers with no service/demand context
-    (e.g. the raw MCP audit tool given two arbitrary OMS-sequences)."""
+    (e.g. the raw MCP audit tool given two arbitrary OMS-sequences).
+
+    `names_a`/`names_b`: ids of the lightpaths and IP links each path rides, so that a
+    group naming one of them counts (see path_basis_keys). An OMS-sequence alone cannot
+    show them."""
     keys_a = path_basis_keys(model, tuple(path_a), basis=basis, level=level,
-                             endpoints=endpoints_a)
+                             endpoints=endpoints_a, names=names_a)
     keys_b = path_basis_keys(model, tuple(path_b), basis=basis, level=level,
-                             endpoints=endpoints_b)
+                             endpoints=endpoints_b, names=names_b)
     shared = keys_a & keys_b
     shared_assets, shared_groups = split_shared_keys(shared)
     return DisjointnessResult(

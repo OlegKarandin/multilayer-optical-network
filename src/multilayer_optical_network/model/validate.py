@@ -203,6 +203,13 @@ def _ip_findings(model: NetworkModel, dropped_tolerance_gbps: float) -> List[_Fi
     return out
 
 
+def _names_on_path(model: NetworkModel, ip_path: Tuple[str, ...]) -> frozenset:
+    """The IP links of a path and the lightpaths under them; removed links have none."""
+    return frozenset(name for ip_id in ip_path
+                     for lp_id in (model.get_ip_link_lightpath_id(ip_id),)
+                     if lp_id is not None for name in (ip_id, lp_id))
+
+
 def _disjointness_findings(model: NetworkModel, basis: str, level: str) -> List[_Finding]:
     out: List[_Finding] = []
     for svc in model.list_services():
@@ -219,7 +226,9 @@ def _disjointness_findings(model: NetworkModel, basis: str, level: str) -> List[
         endpoints = (model.get_router(svc.src_router).site,
                      model.get_router(svc.dst_router).site)
         res = check_disjointness(model, a, b, basis, level,
-                                 endpoints_a=endpoints, endpoints_b=endpoints)
+                                 endpoints_a=endpoints, endpoints_b=endpoints,
+                                 names_a=_names_on_path(model, svc.working_path),
+                                 names_b=_names_on_path(model, svc.protection_path))
         if not res.disjoint:
             out.append((ViolationType.DISJOINTNESS_COLLAPSE, svc.id,
                         {"basis": basis, "level": level,

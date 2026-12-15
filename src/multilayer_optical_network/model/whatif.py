@@ -153,9 +153,11 @@ def inject_failure(model: NetworkModel, asset_ids: Tuple[str, ...]) -> FailureRe
 
     Physics-free: a cut fiber / dead amp carries no signal, so crossing lightpaths
     get a failed QoT sentinel (margin = -inf). Capacity falls to 0 via the existing
-    margin gate; simulate_ip_routing reports the drop.
+    margin gate; simulate_ip_routing reports the drop. A site name fails its ROADM, and
+    an unknown name raises KeyError (see ``mark_failed``); the report lists the names
+    actually failed.
     """
-    model.mark_failed(tuple(asset_ids))
+    asset_ids = model.mark_failed(tuple(asset_ids))
     failed = set(asset_ids)
     downed: List[str] = []
     for lp in model.list_lightpaths():
@@ -172,7 +174,7 @@ def inject_failure(model: NetworkModel, asset_ids: Tuple[str, ...]) -> FailureRe
         self_check.stop_if_broken(
             "inject_failure", self_check.up_despite_failure(model, asset_ids))
     return FailureReport(
-        failed_assets=tuple(asset_ids),
+        failed_assets=asset_ids,
         downed_lightpaths=tuple(downed),
     )
 

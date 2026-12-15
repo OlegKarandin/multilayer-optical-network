@@ -222,7 +222,7 @@ def test_watchdog_also_flags_a_bound_respecting_negative_margin_as_mode_infeasib
 
     result, work = solve_allocation_model(model, qot, demands, {"A": 1, "Z": 1})
 
-    assert result.status is SolverStatus.SOLUTION
+    assert result.status is SolverStatus.PARTIAL       # the lightpath carries nothing
     run = result.placements[0].new_lightpaths[0]
     assert run.gsnr_estimated is True
     assert run.gsnr_db == pytest.approx(composed_gsnr)

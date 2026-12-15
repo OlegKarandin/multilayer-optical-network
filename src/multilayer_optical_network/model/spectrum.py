@@ -62,6 +62,16 @@ class SpectrumGrid:
             raise ValueError(f"frequency {freq_hz:.6e} Hz maps to out-of-grid slot {slot}")
         return slot
 
+    def channel_of(self, freq_hz: float) -> int:
+        """As ``slot_of``, but refuses a frequency that is not the centre of its slot.
+        For lighting a lightpath: rounded, two signals that overlap would be booked as
+        neighbouring channels."""
+        slot = self.slot_of(freq_hz)
+        if abs(freq_hz - self.freq(slot)) > 1e6:      # far above float error
+            raise ValueError(f"frequency {freq_hz:.6e} Hz lies between two channels; the "
+                             f"nearest is slot {slot} at {self.freq(slot):.6e} Hz")
+        return slot
+
     @property
     def all_slots_mask(self) -> int:
         return (1 << self.num_slots) - 1

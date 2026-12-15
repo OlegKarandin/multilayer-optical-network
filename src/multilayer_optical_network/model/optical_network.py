@@ -273,10 +273,10 @@ class OpticalNetworkModel:
                     f"({ob.src_node_id!r}->)"
                 )
         # S1-5: if the model carries a spectrum grid, validate the carrier is
-        # on-grid now (grid.slot_of raises ValueError) rather than deferring the
+        # a channel now (channel_of raises ValueError) rather than deferring the
         # error to build_spectrum_state at routing time.
         if self._grid is not None:
-            self._grid.slot_of(lp.center_freq_hz)
+            self._grid.channel_of(lp.center_freq_hz)
         self._lightpaths[lp.id] = lp
         # A new channel changes NLI for every other channel co-propagating on a
         # shared OMS (more interferers -> lower GSNR for everyone on that
@@ -464,15 +464,36 @@ class OpticalNetworkModel:
                    for o in lp.oms_sequence):
                 self._qot_state.pop(lp.id, None)
 
-    def mark_failed(self, asset_ids: Tuple[str, ...]) -> None:
-        """Mark assets failed on this (branch) model."""
+    def _can_fail(self, name: str) -> bool:
+        """Whether *name* is something lightpaths depend on. ``NetworkModel`` adds IP
+        links."""
+        return any(name in registry for registry in (
+            self._fibers, self._amplifiers, self._roadms, self._oms, self._lightpaths))
+
+    def _failure_name(self, name: str) -> str:
+        """The asset that fails when *name* does: a site stands for its ROADM."""
+        if not self._can_fail(name) and f"roadm_{name}" in self._roadms:
+            return f"roadm_{name}"
+        return name
+
+    def mark_failed(self, asset_ids: Tuple[str, ...]) -> Tuple[str, ...]:
+        """Mark assets failed on this (branch) model and return their names: a site fails
+        as its ROADM. Raises KeyError, and marks nothing, when a name is not a fiber,
+        amplifier, ROADM, OMS, lightpath, IP link or site -- a typo must not read as a
+        failure that did no harm."""
         self._check_mutable()
-        self._failed_assets.update(asset_ids)
+        names = tuple(dict.fromkeys(self._failure_name(a) for a in asset_ids))
+        unknown = [a for a in names if not self._can_fail(a)]
+        if unknown:
+            raise KeyError(f"cannot fail unknown assets {unknown}")
+        self._failed_assets.update(names)
         if self_check.ENABLED:
             self._self_check("mark_failed")
+        return names
 
     def clear_failed(self, asset_ids: Tuple[str, ...] = ()) -> None:
-        """Clear specific failed assets, or all when asset_ids is empty.
+        """Clear specific failed assets, or all when asset_ids is empty. Names are read as
+        in ``mark_failed``; one that is neither known nor failed raises KeyError.
 
         S8-6: also drop the -inf QoT sentinels that inject_failure wrote for any
         lightpath that no longer crosses a *remaining* failed asset, so
@@ -481,7 +502,13 @@ class OpticalNetworkModel:
         a cleared asset's real QoT is not known without recomputing."""
         self._check_mutable()
         if asset_ids:
-            self._failed_assets.difference_update(asset_ids)
+            names = [a if a in self._failed_assets else self._failure_name(a)
+                     for a in asset_ids]
+            unknown = [a for a in names
+                       if a not in self._failed_assets and not self._can_fail(a)]
+            if unknown:
+                raise KeyError(f"cannot clear unknown assets {unknown}")
+            self._failed_assets.difference_update(names)
         else:
             self._failed_assets.clear()
         remaining = frozenset(self._failed_assets)

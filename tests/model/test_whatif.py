@@ -1,7 +1,7 @@
 import math
 from multilayer_optical_network.gnpy_adapter.adapter import compute_qot
 from multilayer_optical_network.gnpy_adapter.loading import Channel, LoadingState
-from multilayer_optical_network.model.assets import Direction
+from multilayer_optical_network.model.assets import Direction, Fiber
 from multilayer_optical_network.model.modes import ModeRegistry
 from multilayer_optical_network.model.assets import TransceiverMode
 from multilayer_optical_network.model.qot_results import QoTResultStore
@@ -131,6 +131,7 @@ def test_inject_failure_downs_crossing_lightpath():
 
 def test_inject_failure_leaves_lightpaths_on_other_spans_alone():
     m = _model_with_two_lightpaths()
+    m.add_fiber(Fiber("elsewhere", "X", "Y", 80.0, m.list_fiber_types()[0].type_variety))
     report = inject_failure(m, ("elsewhere",))
     assert report.downed_lightpaths == ()
     assert m.get_qot_state("lp1").margin_db == 0.9

@@ -4,7 +4,8 @@ produces, as a DELTA on top of an authored topology JSON.
 
 Deployment/config-only, same charter as topology_loader.py -- this module adds
 no modeling logic. It serializes exactly the four registries a build populates
-(lightpaths, their QoT, IP links, services) and re-applies them through the
+(lightpaths, their QoT, IP links, services), plus the failed assets that explain
+why a lightpath is down, and re-applies them through the
 model's own mutators. The physical layer is deliberately NOT serialized: it is
 re-derived every startup by model_from_abstract_graph, so it cannot round-trip
 wrong. See docs/superpowers/specs/2026-08-07-operating-state-file-design.md.
@@ -104,6 +105,7 @@ def dump_state(model: "NetworkModel", *, fingerprint: str, meta: dict) -> dict:
         "lightpaths": lightpaths,
         "ip_links": ip_links,
         "services": services,
+        "failed_assets": sorted(model.failed_assets()),
     }
 
 
@@ -172,6 +174,13 @@ def load_state(model: "NetworkModel", data: dict) -> None:
                 protection_path=tuple(rec.get("protection_path", ()))))
         except (ValueError, KeyError) as exc:
             raise StateFileError(f"service {rec.get('id')!r}: {exc}") from exc
+
+    # Last: a failure may name a lightpath or an IP link. Absent in files written before
+    # the key existed.
+    try:
+        model.mark_failed(tuple(data.get("failed_assets", ())))
+    except KeyError as exc:
+        raise StateFileError(f"failed_assets: {exc}") from exc
 
 
 def _read_json(path: "str | Path") -> dict:

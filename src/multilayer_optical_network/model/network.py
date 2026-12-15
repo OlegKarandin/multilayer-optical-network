@@ -64,7 +64,12 @@ class NetworkModel(OpticalNetworkModel):
     def list_routers(self) -> Tuple[Router, ...]:
         return tuple(self._routers.values())
 
+    def _can_fail(self, name: str) -> bool:
+        return super()._can_fail(name) or name in self._ip_links
+
     def add_ip_link(self, link: IPLink) -> None:
+        """Bind an IP link to its lightpath. Its two routers must sit at the lightpath's
+        two end sites, in either order."""
         self._check_mutable()
         if link.lightpath_id not in self._lightpaths:
             raise ValueError(f"unknown lightpath {link.lightpath_id!r}")
@@ -74,6 +79,13 @@ class NetworkModel(OpticalNetworkModel):
             raise ValueError(f"IP link {link.id!r}: unknown z_router {link.z_router!r}")
         if link.id in self._ip_links:
             raise ValueError(f"IP link {link.id!r} already exists")
+        sites = {self._routers[link.a_router].site, self._routers[link.z_router].site}
+        lines = self._lightpaths[link.lightpath_id].oms_sequence
+        ends = (self._oms[lines[0]].src_node_id, self._oms[lines[-1]].dst_node_id) if lines else ()
+        if sites != set(ends):
+            raise ValueError(
+                f"IP link {link.id!r}: its routers are at {sorted(sites)}, but lightpath "
+                f"{link.lightpath_id!r} connects {' and '.join(map(repr, ends))}")
         self._ip_links[link.id] = link
         if self_check.ENABLED:
             self._self_check("add_ip_link")

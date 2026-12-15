@@ -1,6 +1,6 @@
 from __future__ import annotations
 from dataclasses import dataclass
-from typing import FrozenSet, Tuple
+from typing import FrozenSet, Iterable, Tuple
 from .network import NetworkModel
 # oms_seq_asset_set / terminal_roadm_id / lightpath_footprint moved to
 # optical_network (they read only optical state, and clear_failed needs
@@ -110,6 +110,12 @@ _SRLG = "srlg:"
 _RG = "rg:"
 
 
+def lightpath_names(model: NetworkModel, lightpath_ids: Iterable[str]) -> FrozenSet[str]:
+    """The ids of these lightpaths and of the IP links riding them."""
+    return frozenset(name for lp_id in lightpath_ids
+                     for name in (lp_id, *model.ip_links_for_lightpath(lp_id)))
+
+
 def level_is_significant(basis: str) -> bool:
     """True iff `level` actually affects path_basis_keys' output for `basis`.
     `physical` and `union` both include a physical component that branches on
@@ -128,10 +134,15 @@ def path_basis_keys(
     basis: str,
     level: str,
     endpoints: "tuple[str, str] | None" = None,
+    names: FrozenSet[str] = frozenset(),
 ) -> FrozenSet[str]:
     """Project an OMS-sequence path into the set of namespaced comparison keys
     for a (basis, level). Two paths are disjoint under (basis, level) iff their
     key sets are disjoint.
+
+    `names`: the ids of the existing lightpaths and IP links the path rides, which the
+    OMS sequence cannot tell. An SRLG or risk group may name one of them (a transponder
+    that may fail), and then the path is in that group.
 
     - basis `physical`: raw physical keys. `level=node` compares optical nodes;
       any other level compares spans (fiber/amp/oms uids), so
@@ -199,14 +210,14 @@ def path_basis_keys(
         # above). Any intersection between the group's asset ids and the
         # path's physical footprint -- node or span -- counts.
         for g in model.list_srlgs():
-            if set(g.asset_ids) & phys:
+            if set(g.asset_ids) & (phys | names):
                 keys.add(_SRLG + g.id)
 
     def add_risk_group() -> None:
         # Same caveat as add_srlg(): `level` is not consulted, whole-group
         # membership only.
         for g in model.list_risk_groups():
-            if set(g.asset_ids) & phys:
+            if set(g.asset_ids) & (phys | names):
                 keys.add(_RG + g.id)
 
     if basis == "physical":

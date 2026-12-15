@@ -12,6 +12,7 @@ from multilayer_optical_network.model.objective import evaluate_objective
 from multilayer_optical_network.model.qot import QoTState
 from multilayer_optical_network.model.snapshots import diff_models
 from multilayer_optical_network.model.topology_import import model_from_abstract_graph
+from multilayer_optical_network.model.whatif import inject_failure
 from multilayer_optical_network.state_file import (
     FORMAT_VERSION,
     StateFileError,
@@ -123,7 +124,7 @@ def test_dump_state_tolerates_a_lightpath_with_no_recorded_qot():
     m = _model()
     mode_id = m.modes.list()[0].id       # ModeRegistry.list(), not list_modes()
     m.add_lightpath(Lightpath(id="lp_2", oms_sequence=("oms_b_c",),
-                              mode_id=mode_id, center_freq_hz=193.15e12))
+                              mode_id=mode_id, center_freq_hz=193.2e12))
     doc = dump_state(m, fingerprint="f", meta={})
     assert doc["lightpaths"][1]["qot"] is None
 
@@ -141,7 +142,7 @@ def test_dump_state_sorts_collections_but_not_paths():
     mode_id = m.modes.list()[0].id       # ModeRegistry.list(), not list_modes()
     # Insert a lightpath whose id sorts BEFORE the existing one.
     m.add_lightpath(Lightpath(id="lp_0", oms_sequence=("oms_b_c", "oms_c_a"),
-                              mode_id=mode_id, center_freq_hz=193.15e12))
+                              mode_id=mode_id, center_freq_hz=193.2e12))
     doc = dump_state(m, fingerprint="f", meta={})
     assert [lp["id"] for lp in doc["lightpaths"]] == ["lp_0", "lp_1"]
     # ...but the OMS sequence keeps its physical order, unsorted.
@@ -302,3 +303,29 @@ def test_state_file_without_design_margin_loads_as_zero(tmp_path):
     state.write_text(json.dumps(doc), encoding="utf-8")
     loaded = load_model_from_state_file(topo, state, modes=default_modes())
     assert loaded.design_margin_db == 0.0
+
+
+def test_a_saved_failure_is_still_there_after_loading(tmp_path):
+    built = _built()
+    inject_failure(built, ("fiber_a_b_0",))
+    topo, state = _write_pair(tmp_path, built)
+    loaded = load_model_from_state_file(topo, state, modes=default_modes())
+    assert loaded.failed_assets() == {"fiber_a_b_0"}
+    assert loaded._qot_state == built._qot_state
+    loaded.clear_failed()
+    assert all(q.margin_db > float("-inf") for q in loaded._qot_state.values())
+
+
+def test_a_state_file_without_failures_listed_has_none():
+    doc = dump_state(_built(), fingerprint="f", meta={})
+    del doc["failed_assets"]                     # files written before the field existed
+    fresh = _bare()
+    load_state(fresh, doc)
+    assert fresh.failed_assets() == frozenset()
+
+
+def test_load_state_rejects_a_failure_of_an_unknown_asset():
+    doc = dump_state(_built(), fingerprint="f", meta={})
+    doc["failed_assets"] = ["fiber_nope"]
+    with pytest.raises(StateFileError, match="fiber_nope"):
+        load_state(_bare(), doc)

@@ -150,3 +150,48 @@ def test_a_lightpath_can_be_reused_from_either_end(src, dst):
                            [{"id": "d", "src": src, "dst": dst, "demand_gbps": 100.0}],
                            spare_inventory={})          # no spares: reuse or nothing
     assert [p.reused_lightpaths for p in res.placements] == [("lp-ab",)]
+
+
+# --- failing things by name
+
+def test_failing_a_site_fails_its_roadm():
+    m = network("AB", "BC")
+    light(m, "ab", "oms_A_B")
+    report = inject_failure(m, ("B",))
+    assert report.failed_assets == ("roadm_B",)
+    assert report.downed_lightpaths == ("lp-ab",)
+    assert m.failed_assets() == {"roadm_B"}
+
+
+def test_a_site_can_be_repaired_by_either_name():
+    for name in ("B", "roadm_B"):
+        m = network("AB", "BC")
+        light(m, "ab", "oms_A_B")
+        inject_failure(m, ("B",))
+        m.clear_failed((name,))
+        assert m.failed_assets() == frozenset()
+
+
+@pytest.mark.parametrize("call", [inject_failure, lambda m, ids: m.mark_failed(ids)])
+def test_failing_an_unknown_name_is_an_error_and_changes_nothing(call):
+    m = network("AB")
+    with pytest.raises(KeyError, match="fibre_A_B_0"):
+        call(m, ("fiber_A_B_0", "fibre_A_B_0"))
+    assert m.failed_assets() == frozenset()
+
+
+def test_repairing_an_unknown_name_is_an_error():
+    m = network("AB")
+    inject_failure(m, ("fiber_A_B_0",))
+    with pytest.raises(KeyError, match="fibre_A_B_0"):
+        m.clear_failed(("fiber_A_B_0", "fibre_A_B_0"))
+    assert m.failed_assets() == {"fiber_A_B_0"}
+
+
+def test_a_failed_lightpath_can_be_cleared_after_it_was_removed():
+    m = network("AB")
+    light(m, "ab", "oms_A_B")
+    inject_failure(m, ("lp-ab",))
+    m.remove_lightpath("lp-ab")
+    m.clear_failed(("lp-ab",))
+    assert m.failed_assets() == frozenset()
