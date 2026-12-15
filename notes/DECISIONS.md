@@ -4,6 +4,11 @@ _One or two lines each, newest first within a section. Source = where the decisi
 design rules are in `CLAUDE.md` and are not repeated here. "Project memory" = Claude's local notes._
 
 ## Decisions in force
+- 2026-12-15 — A lightpath occupies its wavelength in both directions. Why: it carries traffic both ways, so
+  both fibres are lit. Not implemented yet; `german_17` then needs another rebuild. Source: user.
+- 2026-12-15 — The simulator gets a self-check mode, built before the next bug hunt: it tests its own
+  consistency and stops at the first broken rule. Source: user. On in tests, off in normal use (Claude's
+  proposal).
 - 2026-12-15 — A lightpath carries traffic both ways: a demand B to A may reuse a lightpath lit A to B. Why: IP
   links are already two-way. `german_17` is rebuilt, so its numbers change. Source: user. Claude chose the build settings (mean
   target 0.6, cap 1.0) to keep the same 88 demands; the old ones gave 34.

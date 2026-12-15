@@ -93,6 +93,13 @@ computed, never set.
 **Example:** `lp-cand-d0000-0`: 19.2 - 15.1 - 0.5 = 3.6 dB.
 **Where:** `QoTState` in `model/qot.py`.
 
+## Line rate
+**What it is:** the data rate a lightpath's mode carries. A real transceiver pair carries it in each direction
+at the same time; the model today gives one figure that both directions share.
+**Example:** `ipl-cand-d0008-0` has 800 Gbps and carries 300 one way and 500 the other. The model calls it full;
+counted per direction, the busier one is at 500 of 800.
+**Where:** `ip_link_capacity_gbps` in `model/network.py`, `offered_load_per_link` in `model/ip_routing.py`.
+
 ## Mode (transceiver mode)
 **What it is:** a data rate and the GSNR it requires. Faster modes need a cleaner signal.
 **Example:** 11 modes, from `300G@4.8dB` to `800G@15.1dB`, in 50 Gbps steps.

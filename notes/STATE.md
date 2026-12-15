@@ -25,20 +25,21 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
   `rename-simulator-folder.ps1` in the parent folder.
 
 ## Next
-1. Settle the two modelling gaps below first, so `german_17` and the benchmark change only once.
-2. Push, let GitHub test the installed package (not checked locally: the install failed), release 0.3.0.
-3. Before the server moves to it, recheck the storm benchmark's answers: routing menus change.
+1. Self-check mode: the model tests its own consistency. Handed to a separate session; nothing written yet.
+2. Make a lightpath occupy its wavelength in both directions, in slot booking and in signal quality (the return
+   direction now uses the forward fibre's channels). Then rebuild `german_17`, which breaks this rule in 3
+   places (measured), once the data-rate question below is settled.
+3. More bug hunts, each from a different angle, starting with random sequences of operations.
+4. Push, let GitHub test the installed package (not checked locally: the install failed), release 0.3.0.
+5. Before the server moves to it, recheck the storm benchmark's answers: routing menus change.
 
 ## Waiting for the user
-1. Push local `master` and release 0.3.0? It needs a temporary bypass of the branch protection.
-2. Write the postponed test that compares our GNPy adapter with GNPy run directly? Recommended: today's
-   tests compare the adapter with itself, and that let two physics bugs through before the 2026-07-27
-   audit. Cost: a slow test, best kept opt-in.
-3. Give `german_17` shared-risk groups (SRLGs)? It has none, so no test on this network exercises
-   "SRLG-disjoint at design time". Cost: the groups must be invented or sourced, and the state file rebuilt.
-4. Fix two modelling gaps that two-way lightpaths expose? Recommended: both, before the release.
-   A lightpath reserves its wavelength only in the direction it was lit; and traffic both ways shares one
-   capacity figure, while real links carry the full rate each way (the larger change).
+1. Push and release 0.3.0 after the steps above? It needs a temporary bypass of the branch protection.
+2. Write the postponed test that compares our GNPy adapter with GNPy run directly? Recommended: today's tests
+   compare the adapter with itself, which once let two physics bugs through. Cost: a slow, opt-in test.
+3. Give `german_17` shared-risk groups (SRLGs)? It has none. Cost: inventing or sourcing them, and a rebuild.
+4. Give each direction of an IP link the full data rate, instead of one shared figure? Recommended: yes, before
+   the release. 12 of `german_17`'s 28 links would go from full to not full (measured, with reserved traffic).
 
 ## How to run and check
 - Tests: `conda run -n multilayer-optical-mcp python -m pytest tests/`. They import this checkout's `src/`;
