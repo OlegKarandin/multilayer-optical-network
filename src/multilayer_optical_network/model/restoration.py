@@ -17,6 +17,7 @@ from .network import NetworkModel
 from .solvers import SolverStatus
 from .multilayer_graph import NewLightpathRun
 from .placement_common import _status
+from .self_check_ip import checked, routing_rules
 from .route_service import route_service
 
 
@@ -44,6 +45,7 @@ class RestorationResult:
                                              # service(which="protection")) if desired.
 
 
+@checked(routing_rules)
 def compute_restoration(
     model: NetworkModel, qot, service_id: str, avoid: Optional[dict] = None,
 ) -> RestorationResult:

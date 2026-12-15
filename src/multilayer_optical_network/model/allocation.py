@@ -26,6 +26,7 @@ from .ip_assets import Service
 from .network import NetworkModel
 from .plan import apply_op, RerouteService
 from .qot import QoTState
+from .self_check_ip import allocation_rules, checked, rsa_rules
 from .solvers import (
     OmsPath, SolverStatus, compute_paths, iter_path_pairs,
 )
@@ -473,6 +474,7 @@ def _demand_constraints(d: dict) -> Tuple[str, str, bool]:
 
 # ----------------------------------------------------------------- solve_rsa
 
+@checked(rsa_rules)
 def solve_rsa(
     model: NetworkModel, qot: QotEvaluator, demands: Sequence[dict],
     fill_policy: FillPolicy = FillPolicy.FULL,
@@ -636,6 +638,7 @@ def _carries_all(p: Placement) -> bool:
     return p.shortfall_gbps <= 0.0
 
 
+@checked(allocation_rules)
 def _pack(
     model: NetworkModel, qot: QotEvaluator, demands: Sequence[dict],
     spare_inventory: Dict[str, int],

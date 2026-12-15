@@ -31,6 +31,7 @@ from typing import Callable, Dict, List, Mapping, Optional
 from .allocation import QotEvaluator, solve_allocation_model, AllocationResult
 from .ip_routing import simulate_ip_routing
 from .network import NetworkModel
+from .self_check_ip import building_rules, checked
 from .solvers import SolverStatus
 from .spectrum import FillPolicy
 from .traffic import generate_demands
@@ -105,6 +106,7 @@ def _limit_from_reasons(reasons: Mapping[str, int]) -> str:
     return "other"
 
 
+@checked(building_rules)
 def build_operating_network(
     model: NetworkModel,
     *,

@@ -23,9 +23,12 @@ import os
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Dict, Iterable, Iterator, List, Mapping, Optional, Set, Tuple
+from typing import (
+    TYPE_CHECKING, Container, Dict, Iterable, Iterator, List, Mapping, Optional, Set, Tuple,
+)
 
 if TYPE_CHECKING:
+    from .assets import OMS
     from .optical_network import OpticalNetworkModel
     from .qot import QoTState
 
@@ -42,6 +45,12 @@ class Rule(str, Enum):
     MARGIN = "margin"
     MODEL_DIFFERS = "model_differs"
     SHARED_REGISTRY = "shared_registry"
+    FORBIDDEN_ASSET = "forbidden_asset"
+    BROKEN_ROUTE = "broken_route"
+    WAVELENGTH_CLASH = "wavelength_clash"
+    REUSED_NOT_UP = "reused_not_up"
+    PATHS_SHARE = "paths_share"
+    OVERLOAD = "overload"
 
 
 @dataclass(frozen=True)
@@ -107,6 +116,14 @@ def _oms_by_ends(model: "OpticalNetworkModel") -> Dict[Tuple[str, str], Tuple[st
     return ends
 
 
+def _return_line(by_ends: Dict[Tuple[str, str], Tuple[str, ...]],
+                 oms: "OMS") -> Optional[str]:
+    """The line back, or None when there is none or parallel lines leave it undecided."""
+    back = by_ends.get((oms.dst_node_id, oms.src_node_id), ())
+    there = by_ends[(oms.src_node_id, oms.dst_node_id)]
+    return back[0] if len(back) == 1 and len(there) == 1 else None
+
+
 def _oms_lookup(model: "OpticalNetworkModel") -> Iterator[BrokenRule]:
     expected, actual = _oms_by_ends(model), model._oms_by_ends
     for a, b in {**expected, **actual}:
@@ -142,15 +159,12 @@ def dependencies(model: "OpticalNetworkModel", oms_sequence: Iterable[str]) -> S
     needed: Set[str] = set()
     for oms_id in oms_sequence:
         oms = model._oms[oms_id]
-        a, b = oms.src_node_id, oms.dst_node_id
-        lines = [oms]
-        back = by_ends.get((b, a), ())
-        if len(back) == 1 and len(by_ends[(a, b)]) == 1:
-            lines.append(model._oms[back[0]])
-        for line in lines:
-            needed.add(line.id)
-            needed.update(line.elements)
-        needed.update(r for r in (f"roadm_{a}", f"roadm_{b}") if r in model._roadms)
+        for line_id in (oms_id, _return_line(by_ends, oms)):
+            if line_id is not None:
+                needed.add(line_id)
+                needed.update(model._oms[line_id].elements)
+        needed.update(r for r in (f"roadm_{oms.src_node_id}", f"roadm_{oms.dst_node_id}")
+                      if r in model._roadms)
     return needed
 
 
@@ -224,3 +238,32 @@ def bad_copy(original: "OpticalNetworkModel",
     for name, value in vars(original).items():
         if isinstance(value, (dict, set)) and getattr(copy, name, None) is value:
             yield BrokenRule(Rule.SHARED_REGISTRY, name)
+
+
+# ---------------------------------------------------------------- what a solver returns
+
+# A lightpath carries traffic both ways, so it occupies its wavelength on the return line
+# too (decided 2026-12-15). Wavelength booking does not do that yet. Turn this on together
+# with that change: the solvers' answers are then checked in both directions.
+WAVELENGTH_TAKEN_IN_BOTH_DIRECTIONS = False
+
+
+def wavelength_clashes(
+    model: "OpticalNetworkModel", lit: Mapping[str, Tuple[Tuple[str, ...], int]],
+    new: Container[str], *, both_directions: bool,
+) -> Iterator[BrokenRule]:
+    """Lines where one of the *new* lightpaths shares its wavelength with another one.
+    *lit* maps each lightpath, old or new, to the lines it crosses and its slot."""
+    by_ends = _oms_by_ends(model)
+    users: Dict[Tuple[str, int], List[str]] = {}
+    for name, (oms_sequence, slot) in lit.items():
+        lines = list(oms_sequence)
+        if both_directions:
+            back = (_return_line(by_ends, model._oms[oms_id]) for oms_id in oms_sequence)
+            lines += [oms_id for oms_id in back if oms_id is not None]
+        for oms_id in lines:
+            users.setdefault((oms_id, slot), []).append(name)
+    for (oms_id, slot), names in users.items():
+        if len(names) > 1 and any(name in new for name in names):
+            yield BrokenRule(Rule.WAVELENGTH_CLASH, oms_id,
+                             {"slot": slot, "lightpaths": tuple(names)})

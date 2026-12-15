@@ -15,6 +15,7 @@ from typing import Dict, List, Optional, Tuple
 
 from .network import NetworkModel
 from .plan import PlanError
+from .self_check_ip import checked, routing_rules
 from .solvers import SolverStatus
 from .multilayer_graph import build_layered_graph, NewLightpathRun
 from .placement_common import _forbidden_assets, _lever, _status, _harvest_placements
@@ -64,6 +65,7 @@ def _vec(res) -> Dict[str, float]:
     return d
 
 
+@checked(routing_rules)
 def route_service(model: NetworkModel, qot, service_id: str, *, protected: bool = False,
                   basis: str = "physical", level: str = "link", best_effort: bool = False,
                   avoid: Optional[dict] = None, weights: Optional[dict] = None,

@@ -36,6 +36,7 @@ from typing import Callable, Iterator, List, Optional, Sequence, Tuple
 import networkx as nx
 
 from .network import NetworkModel
+from .self_check_ip import checked, path_rules
 from .exposure import (
     path_basis_keys, split_shared_keys, oms_routing_assets, level_is_significant,
 )
@@ -418,6 +419,7 @@ def _enumerate_oms_paths(
         live = still_live
 
 
+@checked(path_rules)
 def compute_paths(
     model: NetworkModel, src: str, dst: str, k: int,
     constraints: Optional[dict] = None, weight: str = "hops",
@@ -535,6 +537,7 @@ def iter_path_pairs(
         yield pa, pb
 
 
+@checked(path_rules)
 def compute_disjoint_paths(
     model: NetworkModel, src: str, dst: str,
     basis: str, level: str, best_effort: bool = False, weight: str = "hops",
