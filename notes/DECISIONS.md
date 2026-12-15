@@ -5,12 +5,11 @@ design rules are in `CLAUDE.md` and are not repeated here. "Project memory" = Cl
 
 ## Decisions in force
 - 2026-12-15 — A lightpath carries traffic both ways: a demand B to A may reuse a lightpath lit A to B. Why: IP
-  links are already two-way. `german_17` is rebuilt, so its numbers change. Source: user.
+  links are already two-way. `german_17` is rebuilt, so its numbers change. Source: user. Claude chose the build settings (mean
+  target 0.6, cap 1.0) to keep the same 88 demands; the old ones gave 34.
 - 2026-12-15 — "Link-disjoint" paths may share a ROADM site; only "node" forbids it. Source: user.
 - 2026-12-15 — If only the return-direction fibre fails, the lightpath goes down. Why: degrading that fibre
   already takes it down. Source: user.
-- 2026-12-15 — Fix the ten clear bugs of the 2026-12-15 review, each with a test that fails first; replace the
-  slow layer-merging test and repair the ineffective tests. Source: user.
 - 2026-12-15 — The server moves to simulator v0.2.3, and the local folder takes the repository's name. Source:
   user.
 - 2026-12-15 — Local tests run against the checkout; GitHub still tests the installed package. Why: edits
