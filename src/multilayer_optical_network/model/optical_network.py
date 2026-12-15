@@ -97,6 +97,11 @@ class OpticalNetworkModel:
         """What ``self_check.broken_rules`` reports. Subclasses add their own rules."""
         return self_check.optical_rules(self)
 
+    def _names_riding(self, lp_id: str) -> "set[str]":
+        """For the self-check: the ids that name this lightpath itself rather than the
+        equipment under it. ``NetworkModel`` adds its IP links."""
+        return {lp_id}
+
     def _self_check(self, after: str) -> None:
         """Called at the end of every mutator, only when the self-check is on."""
         self_check.stop_if_broken(after, self._broken_rules())
@@ -125,6 +130,8 @@ class OpticalNetworkModel:
                        design_margin_db=self.design_margin_db)
         self._copy_state_into(c)
         c._frozen = False
+        if self_check.ENABLED:
+            self_check.stop_if_broken("clone", self_check.bad_copy(self, c))
         return c
 
     def _copy_state_into(self, c: Self) -> None:
@@ -486,6 +493,8 @@ class OpticalNetworkModel:
                 self._qot_state.pop(lp.id, None)
         if self_check.ENABLED:
             self._self_check("clear_failed")
+            self_check.stop_if_broken(
+                "clear_failed", self_check.down_without_failure(self))
 
     def lightpath_assets(self, lp: Lightpath) -> FrozenSet[str]:
         """Every asset whose failure takes *lp* down: its physical footprint and the

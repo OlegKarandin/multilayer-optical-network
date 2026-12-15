@@ -332,7 +332,7 @@ def _protected_with_dark_protection():
                               center_freq_hz=193.5e12))
     m.add_ip_link(IPLink(id="ipAB2", a_router="rA", z_router="rB", lightpath_id="lpAB2"))
     m._services["svc"] = replace(m.get_service("svc"), protection_path=("ipAB2",))
-    m.set_qot_state("lpAB2", QoTState(gsnr_db=0.0, osnr_db=0.0, margin_db=float("-inf")))
+    inject_failure(m, ("omsAB2",))
     return m
 
 
@@ -414,8 +414,7 @@ def test_standing_baseline_reports_dropped_traffic_the_plan_made_WORSE():
     finding in `pre_existing`; on the widened key it is a violation.
     """
     m = _ip_over_optical(demand=300.0)
-    m.set_qot_state("lpAB", QoTState(gsnr_db=0.0, osnr_db=0.0,
-                                     margin_db=float("-inf")))
+    inject_failure(m, ("omsAB",))
 
     standing = validate_plan(m, Plan(ops=()), store=_store(), baseline="standing")
     pre = [v for v in standing.pre_existing

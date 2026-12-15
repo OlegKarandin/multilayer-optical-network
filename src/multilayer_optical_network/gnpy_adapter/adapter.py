@@ -24,6 +24,7 @@ import math
 from pathlib import Path
 from typing import NamedTuple, Optional, Tuple
 
+from ..model import self_check
 from ..model.assets import Direction
 from ..model.optical_network import OpticalNetworkModel
 from ..model.qot import ElementSnapshot, QoTBreakdown, QoTState
@@ -1198,4 +1199,7 @@ def recompute_qot_under_loading(
                                center_freq_hz=grid.freq(probe_slot), cache=cache)
         model.set_qot_state(lp.id, state)
         results[lp.id] = (state, rid)
+    if self_check.ENABLED:
+        self_check.stop_if_broken("recompute_qot_under_loading",
+                                  self_check.after_recompute(model, results))
     return results

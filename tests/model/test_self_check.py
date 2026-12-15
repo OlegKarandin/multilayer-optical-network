@@ -3,21 +3,33 @@
 Each test breaks one rule behind the model's back (through the private registries, since
 the public functions refuse or repair it) and expects exactly that rule to be reported."""
 import inspect
+import json
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
+import multilayer_optical_network
+from multilayer_optical_network.gnpy_adapter import adapter
+from multilayer_optical_network.gnpy_adapter.adapter import recompute_qot_under_loading
 from multilayer_optical_network.model import self_check
 from multilayer_optical_network.model.assets import (
     Amplifier, Fiber, FiberType, Lightpath, OMS, RiskGroup, ROADM, SRLG, Transceiver,
 )
 from multilayer_optical_network.model.ip_assets import IPLink, Router, Service
+from multilayer_optical_network.model.modes import default_modes
 from multilayer_optical_network.model.network import NetworkModel
 from multilayer_optical_network.model.optical_network import OpticalNetworkModel
 from multilayer_optical_network.model.qot import QoTState
+from multilayer_optical_network.model.qot_results import QoTResultStore
 from multilayer_optical_network.model.self_check import Rule, SelfCheckError, broken_rules
+from multilayer_optical_network.model.whatif import inject_failure, loading_from_model
+from multilayer_optical_network.state_file import load_model_from_state_file
 
 from tests.model.small_networks import GRID, light, network, serve
+
+DATA = Path(multilayer_optical_network.__file__).parent / "data"
+GERMAN, GERMAN_STATE = DATA / "german_17.json", DATA / "german_17_state.json"
 
 
 @pytest.fixture(autouse=True)
@@ -202,3 +214,164 @@ def test_switching_restores_the_previous_setting():
         with self_check.switched(True):
             assert self_check.ENABLED
         assert not self_check.ENABLED
+
+
+# ------------------------------------------------------------ after a complete operation
+
+DOWN = QoTState(float("-inf"), float("-inf"), float("-inf"))
+
+
+@pytest.mark.parametrize("asset", [
+    "lp-ab", "ip-ab", "oms_A_B", "fiber_A_B_0",       # itself, its link, its own line
+    "oms_B_A", "fiber_B_A_0",                         # the return line
+    "roadm_A", "roadm_B",                             # both end ROADMs
+])
+def test_lightpath_still_up_on_a_failed_asset(asset):
+    m = two_hops()
+    m._failed_assets.add(asset)
+    found = rules(self_check.up_despite_failure(m, {asset}))
+    assert (Rule.UP_DESPITE_FAILURE, "lp-ab") in found
+    assert ((Rule.UP_DESPITE_FAILURE, "lp-bc") in found) == (asset == "roadm_B")
+
+
+def test_lightpath_taken_down_by_a_failed_asset_is_fine():
+    m = two_hops()
+    m._failed_assets.add("oms_A_B")
+    m._qot_state["lp-ab"] = DOWN
+    assert list(self_check.up_despite_failure(m, {"oms_A_B"})) == []
+    assert list(self_check.down_without_failure(m)) == []
+
+
+def test_parallel_lines_leave_the_return_line_undecided():
+    """With two lines between A and B nobody knows which return line belongs to which."""
+    m = two_hops()
+    m.add_oms(OMS("second_A_B", "A", "B", ()))
+    assert list(self_check.up_despite_failure(m, {"oms_B_A"})) == []
+    assert len(list(self_check.up_despite_failure(m, {"oms_A_B"}))) == 1
+
+
+def test_lightpath_marked_down_without_a_failure():
+    m = two_hops()
+    m._qot_state["lp-ab"] = DOWN
+    assert rules(self_check.down_without_failure(m)) == [(Rule.DOWN_WITHOUT_FAILURE, "lp-ab")]
+
+
+@pytest.mark.parametrize("off_by, broken", [(0.0, False), (1e-9, False), (0.01, True)])
+def test_margin_is_gsnr_minus_requirement_minus_design_margin(off_by, broken):
+    m = two_hops()
+    q = m._qot_state["lp-ab"]
+    m._qot_state["lp-ab"] = replace(q, margin_db=q.margin_db + off_by)
+    found = rules(self_check.margins_not_derived(m, ["lp-ab", "lp-bc"]))
+    assert found == ([(Rule.MARGIN, "lp-ab")] if broken else [])
+
+
+def test_margin_of_a_lightpath_that_is_down_is_fine():
+    m = two_hops()
+    m._qot_state["lp-ab"] = DOWN
+    assert list(self_check.margins_not_derived(m, ["lp-ab"])) == []
+
+
+def test_copy_that_lost_something():
+    m = two_hops()
+    copy = m.clone()
+    assert list(self_check.differences(m, copy)) == []
+    copy._services.clear()
+    copy.design_margin_db = 0.0
+    assert set(rules(self_check.differences(m, copy))) == {
+        (Rule.MODEL_DIFFERS, "_services"), (Rule.MODEL_DIFFERS, "design_margin_db")}
+
+
+def test_failure_that_does_not_take_its_lightpath_down_is_caught(monkeypatch):
+    m = two_hops()
+    monkeypatch.setattr(NetworkModel, "lightpath_assets", lambda self, lp: frozenset())
+    with pytest.raises(SelfCheckError) as err:
+        inject_failure(m, ("fiber_A_B_0",))
+    assert rules(err.value.broken) == [(Rule.UP_DESPITE_FAILURE, "lp-ab")]
+
+
+def test_failure_is_judged_on_the_assets_it_names():
+    """mark_failed alone records a failure without taking anything down; that is its
+    contract, and not the fault of the next injected failure."""
+    m = two_hops()
+    m.mark_failed(("fiber_A_B_0",))
+    inject_failure(m, ("fiber_B_C_0",))
+
+
+def test_repair_that_leaves_a_lightpath_down_is_caught(monkeypatch):
+    m = two_hops()
+    inject_failure(m, ("fiber_A_B_0",))
+    monkeypatch.setattr(NetworkModel, "lightpath_assets",
+                        lambda self, lp: frozenset(("fiber_A_B_0", "fiber_B_C_0")))
+    m._failed_assets.add("fiber_B_C_0")
+    m._qot_state["lp-bc"] = DOWN
+    with pytest.raises(SelfCheckError) as err:
+        m.clear_failed(("fiber_A_B_0",))
+    assert rules(err.value.broken) == [(Rule.DOWN_WITHOUT_FAILURE, "lp-ab")]
+
+
+def recompute(m, **kw):
+    return recompute_qot_under_loading(model=m, store=QoTResultStore(),
+                                       loading=loading_from_model(m), **kw)
+
+
+def test_recompute_that_revives_a_failed_lightpath_is_caught(monkeypatch):
+    m = two_hops()
+    inject_failure(m, ("fiber_A_B_0",))
+    monkeypatch.setattr(NetworkModel, "lightpath_assets", lambda self, lp: frozenset())
+    monkeypatch.setattr(adapter, "gated_qot",
+                        lambda **_: (QoTState(16.0, 16.0, 10.5), "result"))
+    with pytest.raises(SelfCheckError) as err:
+        recompute(m)
+    assert rules(err.value.broken) == [(Rule.UP_DESPITE_FAILURE, "lp-ab")]
+
+
+def test_recompute_that_invents_a_margin_is_caught(monkeypatch):
+    m = two_hops()
+    monkeypatch.setattr(adapter, "gated_qot",
+                        lambda **_: (QoTState(16.0, 16.0, 11.0), "result"))
+    with pytest.raises(SelfCheckError) as err:
+        recompute(m)
+    assert rules(err.value.broken) == [(Rule.MARGIN, "lp-ab"), (Rule.MARGIN, "lp-bc")]
+
+
+def test_recompute_answers_only_for_what_it_computed(monkeypatch):
+    m = two_hops()
+    m._qot_state["lp-ab"] = QoTState(16.0, 16.0, 1.0)         # made up, left alone
+    del m._qot_state["lp-bc"]
+    monkeypatch.setattr(adapter, "gated_qot",
+                        lambda **_: (QoTState(16.0, 16.0, 10.5), "result"))
+    assert set(recompute(m, only_missing=True)) == {"lp-bc"}
+
+
+def test_clone_that_forgets_a_registry_is_caught(monkeypatch):
+    m = two_hops()
+    monkeypatch.setattr(NetworkModel, "_copy_state_into",
+                        OpticalNetworkModel._copy_state_into)
+    with pytest.raises(SelfCheckError) as err:
+        m.clone()
+    assert set(rules(err.value.broken)) == {
+        (Rule.MODEL_DIFFERS, name) for name in ("_routers", "_ip_links", "_services")}
+
+
+def test_clone_that_shares_a_registry_is_caught(monkeypatch):
+    m = two_hops()
+
+    def share(self, copy):
+        NetworkModel_copy(self, copy)
+        copy._services = self._services
+    NetworkModel_copy = NetworkModel._copy_state_into
+    monkeypatch.setattr(NetworkModel, "_copy_state_into", share)
+    with pytest.raises(SelfCheckError) as err:
+        m.clone()
+    assert rules(err.value.broken) == [(Rule.SHARED_REGISTRY, "_services")]
+
+
+def test_state_file_with_a_margin_that_does_not_add_up_is_caught(tmp_path):
+    state = json.loads(GERMAN_STATE.read_text(encoding="utf-8"))
+    state["lightpaths"][3]["qot"]["margin_db"] += 0.5
+    changed = tmp_path / "state.json"
+    changed.write_text(json.dumps(state), encoding="utf-8")
+    load_model_from_state_file(GERMAN, GERMAN_STATE, modes=default_modes())
+    with pytest.raises(SelfCheckError) as err:
+        load_model_from_state_file(GERMAN, changed, modes=default_modes())
+    assert rules(err.value.broken) == [(Rule.MARGIN, state["lightpaths"][3]["id"])]

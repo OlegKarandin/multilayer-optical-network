@@ -2,6 +2,7 @@ from multilayer_optical_network.model.assets import Lightpath
 from multilayer_optical_network.model.ip_assets import IPLink, Router, Service
 from multilayer_optical_network.model.qot import QoTState
 from multilayer_optical_network.model.qot_results import QoTResultStore
+from multilayer_optical_network.model.whatif import inject_failure
 from multilayer_optical_network.model.snapshots import SnapshotStore
 from multilayer_optical_network.model.plan import (
     Plan, ProvisionLightpath, SetModulationFormat, TeardownLightpath,
@@ -118,7 +119,7 @@ def _protected_with_dark_protection_commit():
                           demand_gbps=300.0, working_path=("ipAB",),
                           protection_path=("ipAB2",)))
     m.set_qot_state("lpAB", QoTState(gsnr_db=12.0, osnr_db=22.0, margin_db=2.0))
-    m.set_qot_state("lpAB2", QoTState(gsnr_db=0.0, osnr_db=0.0, margin_db=float("-inf")))
+    inject_failure(m, ("omsAB2",))
     return m
 
 

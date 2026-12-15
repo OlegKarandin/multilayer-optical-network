@@ -8,6 +8,7 @@ the real adapter.
 import json
 import os
 import time
+from dataclasses import replace
 
 import pytest
 
@@ -109,7 +110,9 @@ def _fake_settle(qot):
         for lp in work.list_lightpaths():
             state = qot(oms_sequence=lp.oms_sequence, direction=Direction.FORWARD,
                         mode_id=lp.mode_id, loading=LoadingState.empty())
-            work.set_qot_state(lp.id, state)
+            required = work.modes.get(lp.mode_id).required_gsnr_db
+            work.set_qot_state(lp.id, replace(
+                state, margin_db=state.gsnr_db - required - work.design_margin_db))
     return _settle
 
 

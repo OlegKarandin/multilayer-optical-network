@@ -44,6 +44,10 @@ class NetworkModel(OpticalNetworkModel):
     def _broken_rules(self) -> "Iterator[self_check.BrokenRule]":
         return chain(super()._broken_rules(), self_check_ip.ip_rules(self))
 
+    def _names_riding(self, lp_id: str) -> "set[str]":
+        return super()._names_riding(lp_id) | {
+            link.id for link in self._ip_links.values() if link.lightpath_id == lp_id}
+
     # ---------------------------------------------------------------- IP layer
 
     def add_router(self, r: Router) -> None:

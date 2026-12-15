@@ -26,6 +26,7 @@ from ..gnpy_adapter.loading import Channel, LoadingState
 from ..gnpy_adapter.adapter import (
     compute_qot, recompute_qot_under_loading, isolate_element_contribution,
 )
+from . import self_check
 from .network import NetworkModel
 from .qot import QoTState
 from .qot_results import QoTResultStore
@@ -167,6 +168,9 @@ def inject_failure(model: NetworkModel, asset_ids: Tuple[str, ...]) -> FailureRe
                 limiting_element_id=sorted(crossing)[0],
             ))
             downed.append(lp.id)
+    if self_check.ENABLED:
+        self_check.stop_if_broken(
+            "inject_failure", self_check.up_despite_failure(model, asset_ids))
     return FailureReport(
         failed_assets=tuple(asset_ids),
         downed_lightpaths=tuple(downed),

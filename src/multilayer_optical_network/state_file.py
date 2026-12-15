@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .model import self_check
 from .model.assets import Lightpath
 from .model.ip_assets import IPLink, Service
 from .model.qot import QoTState
@@ -238,4 +239,8 @@ def load_model_from_state_file(
     model = load_model_from_topology_file(topology_path, modes=modes)
     model.design_margin_db = meta.get("design_margin_db", 0.0)
     load_state(model, state)
+    if self_check.ENABLED:
+        self_check.stop_if_broken("load_model_from_state_file", (
+            *self_check.broken_rules(model),
+            *self_check.margins_not_derived(model, model._lightpaths)))
     return model
