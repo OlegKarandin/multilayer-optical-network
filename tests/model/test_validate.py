@@ -246,11 +246,13 @@ def test_protection_oversubscribed_does_not_fire_with_zero_reservation():
     add_bidir_span(m, "C", "D", "omsCD")
     m.add_lightpath(Lightpath(id="lpCD", oms_sequence=("omsCD",), mode_id="400G",
                               center_freq_hz=193.7e12))
-    m.add_ip_link(IPLink(id="ipCD", a_router="rA", z_router="rB", lightpath_id="lpCD"))
+    m.add_router(Router(id="rC", site="C"))
+    m.add_router(Router(id="rD", site="D"))
+    m.add_ip_link(IPLink(id="ipCD", a_router="rC", z_router="rD", lightpath_id="lpCD"))
     m.set_qot_state("lpCD", QoTState(gsnr_db=12.0, osnr_db=22.0, margin_db=2.0))
-    m.add_service(Service(id="svc2", src_router="rA", dst_router="rB",
+    m.add_service(Service(id="svc2", src_router="rC", dst_router="rD",
                           demand_gbps=300.0, working_path=("ipCD",)))
-    m.add_service(Service(id="svc3", src_router="rA", dst_router="rB",
+    m.add_service(Service(id="svc3", src_router="rC", dst_router="rD",
                           demand_gbps=150.0, working_path=("ipCD",)))
     # Sanity: genuinely no reservation anywhere on ipCD.
     assert all("ipCD" not in svc.protection_path for svc in m.list_services())

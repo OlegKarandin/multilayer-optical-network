@@ -33,17 +33,18 @@ def _model_with_dangling_working_leg() -> NetworkModel:
     S3-11/S4-2/S4-3) requires transceiver-backed ROADM endpoints and a paired reverse
     OMS -- a bare amp+fiber OMS with no transceiver raises a GNPy
     NetworkTopologyError unrelated to this task's dangling-ip-link fix. The
-    working (oms1: A->B) and protection (oms2: A->C) legs use DISTINCT node
-    pairs -- two parallel forward OMS sharing one node pair make reverse-OMS
+    working (oms1: A->B) and protection (oms2, oms3: A->C->B) legs use DISTINCT
+    node pairs -- two parallel forward OMS sharing one node pair make reverse-OMS
     resolution ambiguous (translate.py's per-OMS disambiguator has no way to
     attribute a shared reverse candidate to one of several forward siblings).
     """
     n = new_model()
     add_bidir_span(n, "A", "B", "oms1")
     add_bidir_span(n, "A", "C", "oms2")
+    add_bidir_span(n, "C", "B", "oms3")
     n.add_lightpath(Lightpath(id="lp1", oms_sequence=("oms1",),
                               mode_id="400G", center_freq_hz=193.4e12))
-    n.add_lightpath(Lightpath(id="lp2", oms_sequence=("oms2",),
+    n.add_lightpath(Lightpath(id="lp2", oms_sequence=("oms2", "oms3"),
                               mode_id="400G", center_freq_hz=193.5e12))
     n.set_qot_state("lp1", QoTState(gsnr_db=20.0, osnr_db=22.0, margin_db=8.0))
     n.set_qot_state("lp2", QoTState(gsnr_db=20.0, osnr_db=22.0, margin_db=8.0))
@@ -68,7 +69,7 @@ def test_service_oms_sequence_skips_dangling_link():
     n = _model_with_dangling_working_leg()
     svc = n.get_service("svc")
     assert service_oms_sequence(n, svc.working_path) == ()
-    assert service_oms_sequence(n, svc.protection_path) == ("oms2",)
+    assert service_oms_sequence(n, svc.protection_path) == ("oms2", "oms3")
 
 
 def test_services_dict_does_not_crash():

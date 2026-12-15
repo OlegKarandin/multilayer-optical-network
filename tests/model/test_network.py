@@ -80,7 +80,7 @@ def test_full_happy_path_add_chain():
                       length_km=80.0, type_variety="SSMF"))
     n.add_amplifier(Amplifier(id="amp2", type_variety="advanced_toy",
                               gain_db=20.0, nf_db=5.5))
-    n.add_oms(OMS(id="oms1", src_node_id="trxA", dst_node_id="trxB",
+    n.add_oms(OMS(id="oms1", src_node_id="A", dst_node_id="B",
                   elements=("amp1", "f1", "amp2")))
     n.add_lightpath(Lightpath(id="lp1", oms_sequence=("oms1",),
                               mode_id="100G-QPSK", center_freq_hz=193.4e12))
@@ -110,6 +110,16 @@ def _model_with_service():
     return n
 
 
+def _add_link_b_to_c(n):
+    """A second IP link, ip2, on its own span B->C."""
+    n.add_fiber(Fiber(id="f2", a_end="B", z_end="C", length_km=80.0, type_variety="SSMF"))
+    n.add_oms(OMS(id="oms2", src_node_id="B", dst_node_id="C", elements=("f2",)))
+    n.add_lightpath(Lightpath(id="lp2", oms_sequence=("oms2",), mode_id="100G-QPSK",
+                              center_freq_hz=193.5e12))
+    n.add_router(Router(id="R-C", site="C"))
+    n.add_ip_link(IPLink(id="ip2", a_router="R-B", z_router="R-C", lightpath_id="lp2"))
+
+
 def test_set_service_protection_path_replaces_protection_leaves_working():
     n = _model_with_service()
     n.set_service_protection_path("svc", ("ip1",))
@@ -127,10 +137,7 @@ def test_set_service_protection_path_rejects_unknown_ip_link():
 def test_set_service_protection_path_rejects_non_contiguous_path():
     n = _model_with_service()
     # Second link B->C: does not connect src_router="R-A" to dst_router="R-B".
-    n.add_lightpath(Lightpath(id="lp2", oms_sequence=("oms1",), mode_id="100G-QPSK",
-                              center_freq_hz=193.5e12))
-    n.add_router(Router(id="R-C", site="C"))
-    n.add_ip_link(IPLink(id="ip2", a_router="R-B", z_router="R-C", lightpath_id="lp2"))
+    _add_link_b_to_c(n)
     with pytest.raises(ValueError, match="does not connect"):
         n.set_service_protection_path("svc", ("ip2",))
 
@@ -208,10 +215,7 @@ def test_add_service_rejects_non_contiguous_working_path():
 def test_add_service_rejects_non_contiguous_protection_path():
     n = _model_with_service()   # svc: R-A -> R-B, working_path=("ip1",)
     # Second link B->C: does not connect R-A -> R-B.
-    n.add_lightpath(Lightpath(id="lp2", oms_sequence=("oms1",), mode_id="100G-QPSK",
-                              center_freq_hz=193.5e12))
-    n.add_router(Router(id="R-C", site="C"))
-    n.add_ip_link(IPLink(id="ip2", a_router="R-B", z_router="R-C", lightpath_id="lp2"))
+    _add_link_b_to_c(n)
     with pytest.raises(ValueError, match="does not connect"):
         n.add_service(Service(id="svc2", src_router="R-A", dst_router="R-B",
                               demand_gbps=10.0, protection_path=("ip2",)))

@@ -41,6 +41,9 @@ testpaths = ["tests"]
 # to test the installed package, so that missing package data is caught.
 pythonpath = ["src"]
 addopts = "-ra --strict-markers"
+markers = [
+    "no_self_check(reason): the test builds an impossible network on purpose, so the model must not check itself",
+]
 
 [tool.ruff.lint.per-file-ignores]
 # Tests deliberately group imports right above the section that uses them
