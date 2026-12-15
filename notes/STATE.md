@@ -20,13 +20,16 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
 - Version 0.2.3. The notes, corrected documents and the test-path fix are merged into local `master`
   (2026-12-15), not pushed.
 - The server uses simulator v0.2.3 since 2026-12-15 (server pull request 6, merged).
-- Two read-only reviews started 2026-12-15: real bugs in everything except the GNPy code, and the test suite
-  (slow, redundant or ineffective tests). Results not in yet.
+- Two reviews finished 2026-12-15; reports and scripts in `docs/reviews-2026-12-15/` (local only). Nothing is
+  fixed yet. Bugs: 13 demonstrated, in routing, protection and plan validation. Tests: one file takes 509
+  of 516 s (measured); 11 groups of tests cannot catch what they claim.
 - The local folder is to be renamed to `multilayer-optical-network`: close everything open in it, then run
   `rename-simulator-folder.ps1` in the parent folder.
 
 ## Next
-1. Go through the two reviews; fix confirmed bugs, each with a test that fails first.
+1. Fix the confirmed bugs, each with a test that fails first; start with routing over failed fibres.
+2. Speed up `test_layer_dominance_equivalence.py`, then repair the ineffective tests.
+3. Before the server moves to a version with these fixes, check that the storm benchmark's answers hold.
 
 ## Waiting for the user
 1. Push local `master`? It is protected, so it needs a pull request or a temporary bypass. GitHub's full test
@@ -37,6 +40,9 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
 3. Give `german_17` shared-risk groups (SRLGs)? It has none, so no test on this network exercises
    "SRLG-disjoint at design time". Cost: the groups must be invented or sourced, and the state file rebuilt.
 
+4. Three findings may be modelling choices: failing only the return fibre does not take a lightpath down;
+   "link" disjointness also counts shared ROADMs; a lightpath carries new traffic in one direction only.
+
 ## How to run and check
 - Tests: `conda run -n multilayer-optical-mcp python -m pytest tests/`. They import this checkout's `src/`;
   GitHub tests the installed package instead. Scripts outside pytest need `PYTHONPATH=src`.
@@ -44,7 +50,6 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
   over 10 min on the laptop: run only the relevant test files locally and leave the full run to GitHub.
 - The 2 skipped tests need `OPTICAL_NET_RUN_GNPY_E2E=1`; they build a network with real GNPy.
 - Lint: `conda run -n multilayer-optical-mcp python -m ruff check .` (clean, 2026-12-15).
-- Quick look at the whole flow: `examples/risk_group_exposure.py`.
 - Before installing this repo into another environment, delete its `build/` folder: a leftover one once
   shipped old code that made every margin 0.5 dB too high.
 

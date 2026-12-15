@@ -31,8 +31,8 @@ total capacity (measured, design document of 2026-08-23).
 
 ## Disjointness basis and level
 **What it is:** two paths are disjoint if they share nothing, and the basis says what counts as shared:
-`physical` equipment, `srlg`, `risk_group`, or `union` (all of them). The level (node or link) refines the
-physical check only.
+`physical` equipment, `srlg`, `risk_group`, or `union` (all of them). The level refines the
+physical check only: "link" lets two paths share a ROADM site, "node" does not.
 **Example:** service d0004's two paths are disjoint under `physical`, but not under `risk_group` once a
 hazard zone covers an amplifier on each.
 **Where:** `model/exposure.py` (`path_basis_keys`), `model/solvers.py` (`check_disjointness`).
@@ -57,7 +57,8 @@ and amplifiers. It translates our model into GNPy's and reads back signal qualit
 
 ## Grooming
 **What it is:** carrying several services on one lightpath, and the map that records which ones.
-**Example:** the busiest IP link, `ipl-cand-d0013-0`, is on the working path of 7 services.
+**Example:** the busiest IP links, such as `ipl-cand-d0008-0`, are on the working path of 8 services. A lightpath
+can be reused from either end.
 **Where:** `model/allocation.py`; the map is each service's paths in `model/ip_assets.py`.
 
 ## GSNR
@@ -69,7 +70,8 @@ from fibre nonlinearity. Higher is better.
 ## Inject degradation / inject failure
 **What it is:** the what-if tools. Degradation worsens the physics of one asset and recomputes margins;
 failure takes assets down completely.
-**Example:** in the demo, failing the hazard zone takes down 5 lightpaths and drops d0004.
+**Example:** in the demo, failing the hazard zone takes down 5 lightpaths and drops d0004. Cutting only the
+return-direction fibre also takes a lightpath down.
 **Where:** `model/whatif.py`.
 
 ## Layered graph
@@ -82,7 +84,7 @@ questions.
 ## Lightpath
 **What it is:** one optical channel between two sites, at one frequency and mode, over one or more OMSs.
 Each IP link rides exactly one.
-**Example:** `lp-cand-d0001-0` crosses `oms_0_1` and `oms_1_7` at 191.5 THz. The network has 46.
+**Example:** `lp-cand-d0001-0` crosses `oms_0_1` and `oms_1_7` at 191.5 THz. The network has 28.
 **Where:** `model/assets.py`.
 
 ## Margin
@@ -105,8 +107,8 @@ a separate OMS with its own equipment.
 ## Operating network and state file
 **What it is:** a network already carrying traffic, built offline by `multilayer-optical-network-build` and
 saved to a file, so loading it is fast.
-**Example:** `german_17_state.json`: 46 lightpaths, 88 services. Rebuilding took 23.5 s (measured
-2026-08-20, before later speed-ups).
+**Example:** `german_17_state.json`: 28 lightpaths, 88 services. Built with `--target-mean-util 0.6
+--max-util-cap 1.0`, seed 0.
 **Where:** `model/scenario.py`, `build_cli.py`, `state_file.py`.
 
 ## Plan and validation

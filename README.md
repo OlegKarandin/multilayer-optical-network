@@ -82,7 +82,7 @@ print(len(model.list_lightpaths()), "lightpaths", len(model.list_services()), "s
 ```
 
 `reference_topology`/`reference_state` resolve packaged reference data —
-`german_17`, a 17-node topology, and a prebuilt operating network on it (46
+`german_17`, a 17-node topology, and a prebuilt operating network on it (28
 lightpaths, 88 services) so this loads in under a second instead of paying
 the real-GNPy build cost. Build your own topology's operating network with
 `multilayer-optical-network-build` (below), or import an arbitrary one with
@@ -102,9 +102,9 @@ python examples/risk_group_exposure.py
 ```
 
 ```
-loaded german_17: 46 lightpaths, 88 services
+loaded german_17: 28 lightpaths, 88 services
 
-protected service d0004: working=('ipl-cand-d0002-0', 'ipl-cand-d0001-0') protection=('ipl-prot-d0004-0',)
+protected service d0004: working=('ipl-cand-d0000-0', 'ipl-cand-d0001-0') protection=('ipl-prot-d0004-0',)
 hazard zone (stand-in for a downstream geo-mapper's polygon): ('amp_0_1_0', 'amp_1_6_0')
 
 [exposure] both legs intersect the hazard zone: True
@@ -117,13 +117,13 @@ hazard zone (stand-in for a downstream geo-mapper's polygon): ('amp_0_1_0', 'amp
 [contrast] unrelated failure elsewhere -- d0035 restored onto protection: True
 
 [replan] new risk_group-disjoint pair found: disjoint=True
-[heal] 2 additional op(s) to clear every other endpoint violation the hazard revealed; converged=True
+[heal] 6 additional op(s) to clear every other endpoint violation the hazard revealed; converged=True
 
 [commit] dry_run status=dry_run network-clean=True
 [commit] live status=committed
 [reconcile] in_sync=True drift=()
 
-d0004's protection leg now runs ('ipl-fix-d0004-0',), disjoint from working under basis=risk_group.
+d0004's protection leg now runs ('ipl-fix-d0004-0', 'ipl-cand-d0079-0'), disjoint from working under basis=risk_group.
 ```
 
 Note the zone is a hand-built asset list, not a storm polygon or a geo

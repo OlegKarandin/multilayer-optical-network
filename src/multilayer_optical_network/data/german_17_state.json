@@ -3,11 +3,11 @@
   "meta": {
     "topology_path": "src/multilayer_optical_network/data/german_17.json",
     "gnpy_version": "2.14.0",
-    "built_at": "2026-08-24T13:10:15.420083+00:00",
+    "built_at": "2026-12-15T19:15:11.183936+00:00",
     "params": {
       "seed": 0,
-      "target_mean_util": 0.4,
-      "max_util_cap": 0.95,
+      "target_mean_util": 0.6,
+      "max_util_cap": 1.0,
       "pair_density": null,
       "unit_gbps": 100.0,
       "protected_fraction": 0.3,
@@ -16,15 +16,15 @@
       "design_margin_db": null
     },
     "report": {
-      "status": "partial",
-      "achieved_mean_util": 0.358695652173913,
-      "achieved_max_util": 0.875,
+      "status": "solution",
+      "achieved_mean_util": 0.59375,
+      "achieved_max_util": 1.0,
       "n_demands": 88,
-      "transponders_used": 92,
+      "transponders_used": 56,
       "unplaced_count": 0,
       "unplaced_reasons": {},
       "scale": 12800.0,
-      "limit": "max_util_cap"
+      "limit": "none"
     },
     "topology_fingerprint": "sha256:8567883dc35a724a88e4928dddb922b2a8e6c1d0b4c1765bbc4c5ae973f71c6e",
     "design_margin_db": 0.5
@@ -38,9 +38,9 @@
       "mode_id": "800G@15.1dB",
       "center_freq_hz": 191400000000000.0,
       "qot": {
-        "gsnr_db": 19.205640024150373,
-        "osnr_db": 19.27072359053515,
-        "margin_db": 3.6056400241503734,
+        "gsnr_db": 19.211471834163714,
+        "osnr_db": 19.270733151578476,
+        "margin_db": 3.611471834163714,
         "limiting_element_id": "amp_0_1_0"
       }
     },
@@ -53,24 +53,10 @@
       "mode_id": "800G@15.1dB",
       "center_freq_hz": 191500000000000.0,
       "qot": {
-        "gsnr_db": 17.58531660178167,
-        "osnr_db": 17.682068900322733,
-        "margin_db": 1.9853166017816708,
+        "gsnr_db": 17.601941588854345,
+        "osnr_db": 17.682135635362982,
+        "margin_db": 2.0019415888543453,
         "limiting_element_id": "amp_1_7_booster"
-      }
-    },
-    {
-      "id": "lp-cand-d0002-0",
-      "oms_sequence": [
-        "oms_1_0"
-      ],
-      "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191400000000000.0,
-      "qot": {
-        "gsnr_db": 19.211471834163714,
-        "osnr_db": 19.270733151578476,
-        "margin_db": 3.611471834163714,
-        "limiting_element_id": "amp_1_0_0"
       }
     },
     {
@@ -155,9 +141,9 @@
       "mode_id": "800G@15.1dB",
       "center_freq_hz": 191400000000000.0,
       "qot": {
-        "gsnr_db": 15.879901473211863,
-        "osnr_db": 15.930686281886938,
-        "margin_db": 0.2799014732118632,
+        "gsnr_db": 15.874595380651726,
+        "osnr_db": 15.930627315278493,
+        "margin_db": 0.27459538065172673,
         "limiting_element_id": "amp_10_5_0"
       }
     },
@@ -170,10 +156,10 @@
       "mode_id": "800G@15.1dB",
       "center_freq_hz": 191500000000000.0,
       "qot": {
-        "gsnr_db": 16.687430951179547,
-        "osnr_db": 16.750616157306098,
-        "margin_db": 1.087430951179547,
-        "limiting_element_id": "amp_5_10_booster"
+        "gsnr_db": 16.67885365362291,
+        "osnr_db": 16.75048051794298,
+        "margin_db": 1.0788536536229092,
+        "limiting_element_id": "amp_10_5_0"
       }
     },
     {
@@ -219,50 +205,6 @@
       }
     },
     {
-      "id": "lp-cand-d0015-0",
-      "oms_sequence": [
-        "oms_11_10"
-      ],
-      "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191400000000000.0,
-      "qot": {
-        "gsnr_db": 19.311949212604112,
-        "osnr_db": 19.343158655223796,
-        "margin_db": 3.7119492126041127,
-        "limiting_element_id": "amp_11_10_0"
-      }
-    },
-    {
-      "id": "lp-cand-d0018-0",
-      "oms_sequence": [
-        "oms_12_11",
-        "oms_11_10"
-      ],
-      "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191500000000000.0,
-      "qot": {
-        "gsnr_db": 17.820593476164152,
-        "osnr_db": 17.86370334406344,
-        "margin_db": 2.2205934761641526,
-        "limiting_element_id": "amp_11_10_booster"
-      }
-    },
-    {
-      "id": "lp-cand-d0021-0",
-      "oms_sequence": [
-        "oms_13_16",
-        "oms_16_10"
-      ],
-      "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191400000000000.0,
-      "qot": {
-        "gsnr_db": 16.269150443592906,
-        "osnr_db": 16.34682662606093,
-        "margin_db": 0.6691504435929065,
-        "limiting_element_id": "amp_16_13_booster"
-      }
-    },
-    {
       "id": "lp-cand-d0024-0",
       "oms_sequence": [
         "oms_13_14"
@@ -274,20 +216,6 @@
         "osnr_db": 19.308572874295827,
         "margin_db": 3.6775535352385678,
         "limiting_element_id": "amp_13_14_0"
-      }
-    },
-    {
-      "id": "lp-cand-d0027-0",
-      "oms_sequence": [
-        "oms_14_13"
-      ],
-      "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191400000000000.0,
-      "qot": {
-        "gsnr_db": 19.277553535238567,
-        "osnr_db": 19.308572874295827,
-        "margin_db": 3.6775535352385678,
-        "limiting_element_id": "amp_14_13_0"
       }
     },
     {
@@ -305,47 +233,17 @@
       }
     },
     {
-      "id": "lp-cand-d0029-0",
+      "id": "lp-cand-d0030-0",
       "oms_sequence": [
-        "oms_16_10"
+        "oms_16_13"
       ],
       "mode_id": "800G@15.1dB",
       "center_freq_hz": 191500000000000.0,
       "qot": {
-        "gsnr_db": 18.66802085263498,
-        "osnr_db": 18.747703197274227,
-        "margin_db": 3.068020852634982,
-        "limiting_element_id": "amp_16_10_0"
-      }
-    },
-    {
-      "id": "lp-cand-d0031-0",
-      "oms_sequence": [
-        "oms_16_15"
-      ],
-      "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191400000000000.0,
-      "qot": {
-        "gsnr_db": 18.331228550788442,
-        "osnr_db": 18.38170682629314,
-        "margin_db": 2.731228550788442,
-        "limiting_element_id": "amp_16_15_0"
-      }
-    },
-    {
-      "id": "lp-cand-d0034-0",
-      "oms_sequence": [
-        "oms_2_3",
-        "oms_3_5",
-        "oms_5_10"
-      ],
-      "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191400000000000.0,
-      "qot": {
-        "gsnr_db": 15.879901473211863,
-        "osnr_db": 15.93089558128285,
-        "margin_db": 0.2799014732118632,
-        "limiting_element_id": "amp_3_5_booster"
+        "gsnr_db": 18.04821121235276,
+        "osnr_db": 18.095913127628492,
+        "margin_db": 2.4482112123527617,
+        "limiting_element_id": "amp_16_13_0"
       }
     },
     {
@@ -354,11 +252,11 @@
         "oms_2_3"
       ],
       "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191500000000000.0,
+      "center_freq_hz": 191400000000000.0,
       "qot": {
-        "gsnr_db": 19.966828345584332,
-        "osnr_db": 19.976057826108928,
-        "margin_db": 4.366828345584333,
+        "gsnr_db": 19.969417409848397,
+        "osnr_db": 19.97703591451172,
+        "margin_db": 4.369417409848397,
         "limiting_element_id": "amp_2_3_0"
       }
     },
@@ -370,96 +268,10 @@
       "mode_id": "800G@15.1dB",
       "center_freq_hz": 191400000000000.0,
       "qot": {
-        "gsnr_db": 19.97097909017517,
-        "osnr_db": 19.97703652771581,
-        "margin_db": 4.370979090175171,
+        "gsnr_db": 19.969226836949133,
+        "osnr_db": 19.977035839666925,
+        "margin_db": 4.369226836949133,
         "limiting_element_id": "amp_2_4_0"
-      }
-    },
-    {
-      "id": "lp-cand-d0042-0",
-      "oms_sequence": [
-        "oms_3_7",
-        "oms_7_10"
-      ],
-      "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191400000000000.0,
-      "qot": {
-        "gsnr_db": 16.36179547337344,
-        "osnr_db": 16.47173182342814,
-        "margin_db": 0.7617954733734411,
-        "limiting_element_id": "amp_7_3_booster"
-      }
-    },
-    {
-      "id": "lp-cand-d0043-0",
-      "oms_sequence": [
-        "oms_3_2"
-      ],
-      "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191500000000000.0,
-      "qot": {
-        "gsnr_db": 19.96842155833568,
-        "osnr_db": 19.976058452249813,
-        "margin_db": 4.368421558335681,
-        "limiting_element_id": "amp_3_2_0"
-      }
-    },
-    {
-      "id": "lp-cand-d0053-0",
-      "oms_sequence": [
-        "oms_4_2"
-      ],
-      "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191400000000000.0,
-      "qot": {
-        "gsnr_db": 19.96955926702848,
-        "osnr_db": 19.97703597022198,
-        "margin_db": 4.36955926702848,
-        "limiting_element_id": "amp_4_2_0"
-      }
-    },
-    {
-      "id": "lp-cand-d0058-0",
-      "oms_sequence": [
-        "oms_5_10"
-      ],
-      "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191500000000000.0,
-      "qot": {
-        "gsnr_db": 18.228081245722304,
-        "osnr_db": 18.277621424668148,
-        "margin_db": 2.6280812457223046,
-        "limiting_element_id": "amp_5_10_0"
-      }
-    },
-    {
-      "id": "lp-cand-d0065-0",
-      "oms_sequence": [
-        "oms_6_1"
-      ],
-      "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191400000000000.0,
-      "qot": {
-        "gsnr_db": 19.62699446800248,
-        "osnr_db": 19.687365390310664,
-        "margin_db": 4.02699446800248,
-        "limiting_element_id": "amp_6_1_0"
-      }
-    },
-    {
-      "id": "lp-cand-d0067-0",
-      "oms_sequence": [
-        "oms_7_1",
-        "oms_1_0"
-      ],
-      "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191500000000000.0,
-      "qot": {
-        "gsnr_db": 17.601941588854345,
-        "osnr_db": 17.682135635362982,
-        "margin_db": 2.0019415888543453,
-        "limiting_element_id": "amp_1_7_booster"
       }
     },
     {
@@ -468,11 +280,11 @@
         "oms_7_10"
       ],
       "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191500000000000.0,
+      "center_freq_hz": 191400000000000.0,
       "qot": {
-        "gsnr_db": 17.962088129315514,
-        "osnr_db": 18.053889996575265,
-        "margin_db": 2.3620881293155147,
+        "gsnr_db": 17.96373770252117,
+        "osnr_db": 18.055330016922014,
+        "margin_db": 2.3637377025211688,
         "limiting_element_id": "amp_7_10_0"
       }
     },
@@ -488,34 +300,6 @@
         "osnr_db": 18.37814525689127,
         "margin_db": 2.68089514559553,
         "limiting_element_id": "amp_7_8_0"
-      }
-    },
-    {
-      "id": "lp-cand-d0081-0",
-      "oms_sequence": [
-        "oms_8_7"
-      ],
-      "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191400000000000.0,
-      "qot": {
-        "gsnr_db": 18.28089514559553,
-        "osnr_db": 18.37814525689127,
-        "margin_db": 2.68089514559553,
-        "limiting_element_id": "amp_8_7_0"
-      }
-    },
-    {
-      "id": "lp-cand-d0083-0",
-      "oms_sequence": [
-        "oms_9_10"
-      ],
-      "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191400000000000.0,
-      "qot": {
-        "gsnr_db": 17.173768187937547,
-        "osnr_db": 17.251721272056805,
-        "margin_db": 1.5737681879375476,
-        "limiting_element_id": "amp_9_10_0"
       }
     },
     {
@@ -543,56 +327,40 @@
       "mode_id": "800G@15.1dB",
       "center_freq_hz": 191600000000000.0,
       "qot": {
-        "gsnr_db": 16.81561593918672,
-        "osnr_db": 16.8451945673184,
-        "margin_db": 1.215615939186721,
-        "limiting_element_id": "amp_5_4_booster"
-      }
-    },
-    {
-      "id": "lp-prot-d0043-0",
-      "oms_sequence": [
-        "oms_3_5",
-        "oms_5_4",
-        "oms_4_2"
-      ],
-      "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191500000000000.0,
-      "qot": {
-        "gsnr_db": 16.814368953058974,
-        "osnr_db": 16.84681837125577,
-        "margin_db": 1.2143689530589743,
-        "limiting_element_id": "amp_5_4_booster"
+        "gsnr_db": 16.807299883608266,
+        "osnr_db": 16.84527847100501,
+        "margin_db": 1.2072998836082665,
+        "limiting_element_id": "amp_4_5_booster"
       }
     },
     {
       "id": "lp-prot-d0048-0",
       "oms_sequence": [
-        "oms_3_5"
+        "oms_3_2",
+        "oms_2_4",
+        "oms_4_5"
       ],
       "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191600000000000.0,
+      "center_freq_hz": 191500000000000.0,
       "qot": {
-        "gsnr_db": 19.19919932828804,
-        "osnr_db": 19.23298248952537,
-        "margin_db": 3.599199328288039,
-        "limiting_element_id": "amp_3_5_0"
+        "gsnr_db": 17.245297941012527,
+        "osnr_db": 17.263335952739798,
+        "margin_db": 1.6452979410125277,
+        "limiting_element_id": "amp_2_4_booster"
       }
     },
     {
       "id": "lp-prot-d0050-0",
       "oms_sequence": [
-        "oms_3_0",
-        "oms_0_1",
-        "oms_1_7"
+        "oms_3_7"
       ],
       "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191600000000000.0,
+      "center_freq_hz": 191400000000000.0,
       "qot": {
-        "gsnr_db": 15.90517266698313,
-        "osnr_db": 16.026940879549137,
-        "margin_db": 0.3051726669831307,
-        "limiting_element_id": "amp_0_1_booster"
+        "gsnr_db": 18.93510824511101,
+        "osnr_db": 19.01803171282442,
+        "margin_db": 3.3351082451110106,
+        "limiting_element_id": "amp_3_7_0"
       }
     },
     {
@@ -603,69 +371,56 @@
       "mode_id": "800G@15.1dB",
       "center_freq_hz": 191400000000000.0,
       "qot": {
-        "gsnr_db": 19.96648760658898,
-        "osnr_db": 19.97703476351032,
-        "margin_db": 4.366487606588981,
+        "gsnr_db": 19.964016967454793,
+        "osnr_db": 19.977033792292545,
+        "margin_db": 4.364016967454793,
         "limiting_element_id": "amp_4_5_0"
       }
     },
     {
       "id": "lp-prot-d0060-0",
       "oms_sequence": [
-        "oms_5_4",
-        "oms_4_2",
-        "oms_2_3"
+        "oms_5_3"
       ],
       "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191600000000000.0,
+      "center_freq_hz": 191700000000000.0,
       "qot": {
-        "gsnr_db": 17.246164519437365,
-        "osnr_db": 17.261762405518176,
-        "margin_db": 1.6461645194373649,
-        "limiting_element_id": "amp_2_4_booster"
+        "gsnr_db": 19.189513891472348,
+        "osnr_db": 19.23178360006527,
+        "margin_db": 3.5895138914723486,
+        "limiting_element_id": "amp_5_3_0"
       }
     },
     {
       "id": "lp-prot-d0062-0",
       "oms_sequence": [
-        "oms_5_4"
+        "oms_5_3",
+        "oms_3_2",
+        "oms_2_4"
       ],
       "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191400000000000.0,
+      "center_freq_hz": 191800000000000.0,
       "qot": {
-        "gsnr_db": 19.964016967454793,
-        "osnr_db": 19.977033792292545,
-        "margin_db": 4.364016967454793,
-        "limiting_element_id": "amp_5_4_0"
-      }
-    },
-    {
-      "id": "lp-prot-d0068-0",
-      "oms_sequence": [
-        "oms_7_6",
-        "oms_6_1"
-      ],
-      "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191500000000000.0,
-      "qot": {
-        "gsnr_db": 17.45462443385247,
-        "osnr_db": 17.5321954305109,
-        "margin_db": 1.8546244338524698,
-        "limiting_element_id": "amp_6_1_booster"
+        "gsnr_db": 16.8116176029776,
+        "osnr_db": 16.841885952700036,
+        "margin_db": 1.211617602977599,
+        "limiting_element_id": "amp_3_2_booster"
       }
     },
     {
       "id": "lp-prot-d0074-0",
       "oms_sequence": [
-        "oms_7_3"
+        "oms_7_1",
+        "oms_1_0",
+        "oms_0_3"
       ],
       "mode_id": "800G@15.1dB",
       "center_freq_hz": 191400000000000.0,
       "qot": {
-        "gsnr_db": 18.93510824511101,
-        "osnr_db": 19.01803171282442,
-        "margin_db": 3.3351082451110106,
-        "limiting_element_id": "amp_7_3_0"
+        "gsnr_db": 15.920112206679136,
+        "osnr_db": 16.03075208863047,
+        "margin_db": 0.320112206679136,
+        "limiting_element_id": "amp_1_0_booster"
       }
     },
     {
@@ -681,20 +436,6 @@
         "margin_db": 2.3282005498273914,
         "limiting_element_id": "amp_7_9_0"
       }
-    },
-    {
-      "id": "lp-prot-d0086-0",
-      "oms_sequence": [
-        "oms_9_7"
-      ],
-      "mode_id": "800G@15.1dB",
-      "center_freq_hz": 191400000000000.0,
-      "qot": {
-        "gsnr_db": 17.92820054982739,
-        "osnr_db": 17.997134004810967,
-        "margin_db": 2.3282005498273914,
-        "limiting_element_id": "amp_9_7_0"
-      }
     }
   ],
   "ip_links": [
@@ -709,12 +450,6 @@
       "a_router": "router_0",
       "z_router": "router_7",
       "lightpath_id": "lp-cand-d0001-0"
-    },
-    {
-      "id": "ipl-cand-d0002-0",
-      "a_router": "router_1",
-      "z_router": "router_0",
-      "lightpath_id": "lp-cand-d0002-0"
     },
     {
       "id": "ipl-cand-d0003-0",
@@ -783,34 +518,10 @@
       "lightpath_id": "lp-cand-d0014-0"
     },
     {
-      "id": "ipl-cand-d0015-0",
-      "a_router": "router_11",
-      "z_router": "router_10",
-      "lightpath_id": "lp-cand-d0015-0"
-    },
-    {
-      "id": "ipl-cand-d0018-0",
-      "a_router": "router_12",
-      "z_router": "router_10",
-      "lightpath_id": "lp-cand-d0018-0"
-    },
-    {
-      "id": "ipl-cand-d0021-0",
-      "a_router": "router_13",
-      "z_router": "router_10",
-      "lightpath_id": "lp-cand-d0021-0"
-    },
-    {
       "id": "ipl-cand-d0024-0",
       "a_router": "router_13",
       "z_router": "router_14",
       "lightpath_id": "lp-cand-d0024-0"
-    },
-    {
-      "id": "ipl-cand-d0027-0",
-      "a_router": "router_14",
-      "z_router": "router_13",
-      "lightpath_id": "lp-cand-d0027-0"
     },
     {
       "id": "ipl-cand-d0028-0",
@@ -819,22 +530,10 @@
       "lightpath_id": "lp-cand-d0028-0"
     },
     {
-      "id": "ipl-cand-d0029-0",
+      "id": "ipl-cand-d0030-0",
       "a_router": "router_16",
-      "z_router": "router_10",
-      "lightpath_id": "lp-cand-d0029-0"
-    },
-    {
-      "id": "ipl-cand-d0031-0",
-      "a_router": "router_16",
-      "z_router": "router_15",
-      "lightpath_id": "lp-cand-d0031-0"
-    },
-    {
-      "id": "ipl-cand-d0034-0",
-      "a_router": "router_2",
-      "z_router": "router_10",
-      "lightpath_id": "lp-cand-d0034-0"
+      "z_router": "router_13",
+      "lightpath_id": "lp-cand-d0030-0"
     },
     {
       "id": "ipl-cand-d0035-0",
@@ -855,24 +554,6 @@
       "lightpath_id": "lp-cand-d0039-0"
     },
     {
-      "id": "ipl-cand-d0042-0",
-      "a_router": "router_3",
-      "z_router": "router_10",
-      "lightpath_id": "lp-cand-d0042-0"
-    },
-    {
-      "id": "ipl-cand-d0043-0",
-      "a_router": "router_3",
-      "z_router": "router_2",
-      "lightpath_id": "lp-cand-d0043-0"
-    },
-    {
-      "id": "ipl-prot-d0043-0",
-      "a_router": "router_3",
-      "z_router": "router_2",
-      "lightpath_id": "lp-prot-d0043-0"
-    },
-    {
       "id": "ipl-prot-d0048-0",
       "a_router": "router_3",
       "z_router": "router_5",
@@ -885,22 +566,10 @@
       "lightpath_id": "lp-prot-d0050-0"
     },
     {
-      "id": "ipl-cand-d0053-0",
-      "a_router": "router_4",
-      "z_router": "router_2",
-      "lightpath_id": "lp-cand-d0053-0"
-    },
-    {
       "id": "ipl-prot-d0055-0",
       "a_router": "router_4",
       "z_router": "router_5",
       "lightpath_id": "lp-prot-d0055-0"
-    },
-    {
-      "id": "ipl-cand-d0058-0",
-      "a_router": "router_5",
-      "z_router": "router_10",
-      "lightpath_id": "lp-cand-d0058-0"
     },
     {
       "id": "ipl-prot-d0060-0",
@@ -913,24 +582,6 @@
       "a_router": "router_5",
       "z_router": "router_4",
       "lightpath_id": "lp-prot-d0062-0"
-    },
-    {
-      "id": "ipl-cand-d0065-0",
-      "a_router": "router_6",
-      "z_router": "router_1",
-      "lightpath_id": "lp-cand-d0065-0"
-    },
-    {
-      "id": "ipl-cand-d0067-0",
-      "a_router": "router_7",
-      "z_router": "router_0",
-      "lightpath_id": "lp-cand-d0067-0"
-    },
-    {
-      "id": "ipl-prot-d0068-0",
-      "a_router": "router_7",
-      "z_router": "router_1",
-      "lightpath_id": "lp-prot-d0068-0"
     },
     {
       "id": "ipl-cand-d0070-0",
@@ -955,24 +606,6 @@
       "a_router": "router_7",
       "z_router": "router_9",
       "lightpath_id": "lp-prot-d0080-0"
-    },
-    {
-      "id": "ipl-cand-d0081-0",
-      "a_router": "router_8",
-      "z_router": "router_7",
-      "lightpath_id": "lp-cand-d0081-0"
-    },
-    {
-      "id": "ipl-cand-d0083-0",
-      "a_router": "router_9",
-      "z_router": "router_10",
-      "lightpath_id": "lp-cand-d0083-0"
-    },
-    {
-      "id": "ipl-prot-d0086-0",
-      "a_router": "router_9",
-      "z_router": "router_7",
-      "lightpath_id": "lp-prot-d0086-0"
     }
   ],
   "services": [
@@ -1002,7 +635,7 @@
       "dst_router": "router_0",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0002-0"
+        "ipl-cand-d0000-0"
       ],
       "protection_path": []
     },
@@ -1022,7 +655,7 @@
       "dst_router": "router_7",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0002-0",
+        "ipl-cand-d0000-0",
         "ipl-cand-d0001-0"
       ],
       "protection_path": [
@@ -1038,7 +671,7 @@
         "ipl-prot-d0004-0"
       ],
       "protection_path": [
-        "ipl-cand-d0002-0",
+        "ipl-cand-d0000-0",
         "ipl-cand-d0001-0"
       ]
     },
@@ -1138,7 +771,7 @@
       "dst_router": "router_10",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0015-0"
+        "ipl-cand-d0006-0"
       ],
       "protection_path": []
     },
@@ -1148,7 +781,7 @@
       "dst_router": "router_12",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0015-0",
+        "ipl-cand-d0006-0",
         "ipl-cand-d0007-0"
       ],
       "protection_path": []
@@ -1159,7 +792,7 @@
       "dst_router": "router_13",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0015-0",
+        "ipl-cand-d0006-0",
         "ipl-cand-d0008-0"
       ],
       "protection_path": []
@@ -1170,7 +803,7 @@
       "dst_router": "router_10",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0018-0"
+        "ipl-cand-d0007-0"
       ],
       "protection_path": []
     },
@@ -1180,7 +813,7 @@
       "dst_router": "router_11",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0018-0",
+        "ipl-cand-d0007-0",
         "ipl-cand-d0006-0"
       ],
       "protection_path": []
@@ -1191,7 +824,7 @@
       "dst_router": "router_13",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0018-0",
+        "ipl-cand-d0007-0",
         "ipl-cand-d0008-0"
       ],
       "protection_path": []
@@ -1202,7 +835,7 @@
       "dst_router": "router_10",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0021-0"
+        "ipl-cand-d0008-0"
       ],
       "protection_path": []
     },
@@ -1212,7 +845,7 @@
       "dst_router": "router_11",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0021-0",
+        "ipl-cand-d0008-0",
         "ipl-cand-d0006-0"
       ],
       "protection_path": []
@@ -1223,7 +856,7 @@
       "dst_router": "router_12",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0021-0",
+        "ipl-cand-d0008-0",
         "ipl-cand-d0007-0"
       ],
       "protection_path": []
@@ -1244,7 +877,7 @@
       "dst_router": "router_16",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0021-0",
+        "ipl-cand-d0008-0",
         "ipl-cand-d0009-0"
       ],
       "protection_path": []
@@ -1255,7 +888,7 @@
       "dst_router": "router_7",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0021-0",
+        "ipl-cand-d0008-0",
         "ipl-cand-d0013-0"
       ],
       "protection_path": []
@@ -1266,7 +899,7 @@
       "dst_router": "router_13",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0027-0"
+        "ipl-cand-d0024-0"
       ],
       "protection_path": []
     },
@@ -1286,7 +919,7 @@
       "dst_router": "router_10",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0029-0"
+        "ipl-cand-d0009-0"
       ],
       "protection_path": []
     },
@@ -1296,8 +929,7 @@
       "dst_router": "router_13",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0029-0",
-        "ipl-cand-d0008-0"
+        "ipl-cand-d0030-0"
       ],
       "protection_path": []
     },
@@ -1307,7 +939,7 @@
       "dst_router": "router_15",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0031-0"
+        "ipl-cand-d0028-0"
       ],
       "protection_path": []
     },
@@ -1317,7 +949,7 @@
       "dst_router": "router_7",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0029-0",
+        "ipl-cand-d0009-0",
         "ipl-cand-d0013-0"
       ],
       "protection_path": []
@@ -1328,7 +960,7 @@
       "dst_router": "router_9",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0029-0",
+        "ipl-cand-d0009-0",
         "ipl-cand-d0014-0"
       ],
       "protection_path": []
@@ -1339,7 +971,7 @@
       "dst_router": "router_10",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0034-0"
+        "ipl-cand-d0010-0"
       ],
       "protection_path": []
     },
@@ -1407,7 +1039,7 @@
       "dst_router": "router_5",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0034-0",
+        "ipl-cand-d0010-0",
         "ipl-cand-d0012-0"
       ],
       "protection_path": []
@@ -1418,7 +1050,7 @@
       "dst_router": "router_7",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0034-0",
+        "ipl-cand-d0010-0",
         "ipl-cand-d0013-0"
       ],
       "protection_path": []
@@ -1429,7 +1061,7 @@
       "dst_router": "router_10",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0042-0"
+        "ipl-cand-d0011-0"
       ],
       "protection_path": []
     },
@@ -1439,10 +1071,10 @@
       "dst_router": "router_2",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0043-0"
+        "ipl-cand-d0035-0"
       ],
       "protection_path": [
-        "ipl-prot-d0043-0"
+        "ipl-prot-d0035-0"
       ]
     },
     {
@@ -1451,10 +1083,10 @@
       "dst_router": "router_2",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0043-0"
+        "ipl-cand-d0035-0"
       ],
       "protection_path": [
-        "ipl-prot-d0043-0"
+        "ipl-prot-d0035-0"
       ]
     },
     {
@@ -1463,10 +1095,10 @@
       "dst_router": "router_2",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0043-0"
+        "ipl-cand-d0035-0"
       ],
       "protection_path": [
-        "ipl-prot-d0043-0"
+        "ipl-prot-d0035-0"
       ]
     },
     {
@@ -1475,10 +1107,10 @@
       "dst_router": "router_2",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0043-0"
+        "ipl-cand-d0035-0"
       ],
       "protection_path": [
-        "ipl-prot-d0043-0"
+        "ipl-prot-d0035-0"
       ]
     },
     {
@@ -1487,7 +1119,8 @@
       "dst_router": "router_4",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0043-0",
+        "ipl-cand-d0011-0",
+        "ipl-cand-d0010-0",
         "ipl-cand-d0039-0"
       ],
       "protection_path": []
@@ -1498,7 +1131,7 @@
       "dst_router": "router_5",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0042-0",
+        "ipl-cand-d0011-0",
         "ipl-cand-d0012-0"
       ],
       "protection_path": [
@@ -1514,7 +1147,7 @@
         "ipl-prot-d0048-0"
       ],
       "protection_path": [
-        "ipl-cand-d0042-0",
+        "ipl-cand-d0011-0",
         "ipl-cand-d0012-0"
       ]
     },
@@ -1524,7 +1157,7 @@
       "dst_router": "router_7",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0042-0",
+        "ipl-cand-d0011-0",
         "ipl-cand-d0013-0"
       ],
       "protection_path": [
@@ -1540,7 +1173,7 @@
         "ipl-prot-d0050-0"
       ],
       "protection_path": [
-        "ipl-cand-d0042-0",
+        "ipl-cand-d0011-0",
         "ipl-cand-d0013-0"
       ]
     },
@@ -1550,7 +1183,7 @@
       "dst_router": "router_9",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0042-0",
+        "ipl-cand-d0011-0",
         "ipl-cand-d0014-0"
       ],
       "protection_path": []
@@ -1561,7 +1194,7 @@
       "dst_router": "router_2",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0053-0"
+        "ipl-cand-d0039-0"
       ],
       "protection_path": []
     },
@@ -1571,8 +1204,10 @@
       "dst_router": "router_3",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0053-0",
-        "ipl-cand-d0035-0"
+        "ipl-cand-d0039-0",
+        "ipl-cand-d0010-0",
+        "ipl-cand-d0012-0",
+        "ipl-prot-d0048-0"
       ],
       "protection_path": []
     },
@@ -1582,8 +1217,8 @@
       "dst_router": "router_5",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0053-0",
-        "ipl-cand-d0034-0",
+        "ipl-cand-d0039-0",
+        "ipl-cand-d0010-0",
         "ipl-cand-d0012-0"
       ],
       "protection_path": [
@@ -1599,8 +1234,8 @@
         "ipl-prot-d0055-0"
       ],
       "protection_path": [
-        "ipl-cand-d0053-0",
-        "ipl-cand-d0034-0",
+        "ipl-cand-d0039-0",
+        "ipl-cand-d0010-0",
         "ipl-cand-d0012-0"
       ]
     },
@@ -1610,8 +1245,8 @@
       "dst_router": "router_7",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0053-0",
-        "ipl-cand-d0034-0",
+        "ipl-prot-d0055-0",
+        "ipl-cand-d0012-0",
         "ipl-cand-d0013-0"
       ],
       "protection_path": []
@@ -1622,7 +1257,9 @@
       "dst_router": "router_10",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0058-0"
+        "ipl-prot-d0048-0",
+        "ipl-prot-d0050-0",
+        "ipl-cand-d0013-0"
       ],
       "protection_path": []
     },
@@ -1632,8 +1269,8 @@
       "dst_router": "router_2",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0058-0",
-        "ipl-cand-d0010-0"
+        "ipl-prot-d0055-0",
+        "ipl-cand-d0039-0"
       ],
       "protection_path": []
     },
@@ -1643,8 +1280,7 @@
       "dst_router": "router_3",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0058-0",
-        "ipl-cand-d0011-0"
+        "ipl-prot-d0048-0"
       ],
       "protection_path": [
         "ipl-prot-d0060-0"
@@ -1656,11 +1292,10 @@
       "dst_router": "router_3",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-prot-d0060-0"
+        "ipl-prot-d0048-0"
       ],
       "protection_path": [
-        "ipl-cand-d0058-0",
-        "ipl-cand-d0011-0"
+        "ipl-prot-d0060-0"
       ]
     },
     {
@@ -1669,9 +1304,7 @@
       "dst_router": "router_4",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0058-0",
-        "ipl-cand-d0010-0",
-        "ipl-cand-d0039-0"
+        "ipl-prot-d0055-0"
       ],
       "protection_path": [
         "ipl-prot-d0062-0"
@@ -1683,12 +1316,10 @@
       "dst_router": "router_4",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-prot-d0062-0"
+        "ipl-prot-d0055-0"
       ],
       "protection_path": [
-        "ipl-cand-d0058-0",
-        "ipl-cand-d0010-0",
-        "ipl-cand-d0039-0"
+        "ipl-prot-d0062-0"
       ]
     },
     {
@@ -1697,7 +1328,7 @@
       "dst_router": "router_7",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-prot-d0060-0",
+        "ipl-prot-d0048-0",
         "ipl-prot-d0050-0"
       ],
       "protection_path": []
@@ -1708,7 +1339,7 @@
       "dst_router": "router_1",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0065-0"
+        "ipl-cand-d0003-0"
       ],
       "protection_path": []
     },
@@ -1718,7 +1349,7 @@
       "dst_router": "router_7",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0065-0",
+        "ipl-cand-d0003-0",
         "ipl-prot-d0004-0"
       ],
       "protection_path": []
@@ -1729,7 +1360,7 @@
       "dst_router": "router_0",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0067-0"
+        "ipl-cand-d0001-0"
       ],
       "protection_path": []
     },
@@ -1739,11 +1370,11 @@
       "dst_router": "router_1",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0067-0",
-        "ipl-cand-d0000-0"
+        "ipl-prot-d0004-0"
       ],
       "protection_path": [
-        "ipl-prot-d0068-0"
+        "ipl-cand-d0001-0",
+        "ipl-cand-d0000-0"
       ]
     },
     {
@@ -1752,10 +1383,10 @@
       "dst_router": "router_1",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-prot-d0068-0"
+        "ipl-prot-d0004-0"
       ],
       "protection_path": [
-        "ipl-cand-d0067-0",
+        "ipl-cand-d0001-0",
         "ipl-cand-d0000-0"
       ]
     },
@@ -1776,7 +1407,8 @@
       "demand_gbps": 100.0,
       "working_path": [
         "ipl-cand-d0070-0",
-        "ipl-cand-d0008-0"
+        "ipl-cand-d0009-0",
+        "ipl-cand-d0030-0"
       ],
       "protection_path": []
     },
@@ -1797,8 +1429,10 @@
       "dst_router": "router_2",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0070-0",
-        "ipl-cand-d0010-0"
+        "ipl-prot-d0050-0",
+        "ipl-prot-d0048-0",
+        "ipl-prot-d0055-0",
+        "ipl-cand-d0039-0"
       ],
       "protection_path": []
     },
@@ -1808,8 +1442,7 @@
       "dst_router": "router_3",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0070-0",
-        "ipl-cand-d0011-0"
+        "ipl-prot-d0050-0"
       ],
       "protection_path": [
         "ipl-prot-d0074-0"
@@ -1821,11 +1454,10 @@
       "dst_router": "router_3",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-prot-d0074-0"
+        "ipl-prot-d0050-0"
       ],
       "protection_path": [
-        "ipl-cand-d0070-0",
-        "ipl-cand-d0011-0"
+        "ipl-prot-d0074-0"
       ]
     },
     {
@@ -1834,9 +1466,9 @@
       "dst_router": "router_4",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0070-0",
-        "ipl-cand-d0010-0",
-        "ipl-cand-d0039-0"
+        "ipl-prot-d0050-0",
+        "ipl-prot-d0060-0",
+        "ipl-prot-d0055-0"
       ],
       "protection_path": []
     },
@@ -1847,7 +1479,7 @@
       "demand_gbps": 100.0,
       "working_path": [
         "ipl-prot-d0074-0",
-        "ipl-prot-d0048-0"
+        "ipl-prot-d0060-0"
       ],
       "protection_path": []
     },
@@ -1857,7 +1489,7 @@
       "dst_router": "router_6",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-prot-d0068-0",
+        "ipl-prot-d0004-0",
         "ipl-cand-d0003-0"
       ],
       "protection_path": []
@@ -1891,7 +1523,7 @@
       "dst_router": "router_7",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0081-0"
+        "ipl-cand-d0079-0"
       ],
       "protection_path": []
     },
@@ -1901,7 +1533,7 @@
       "dst_router": "router_9",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0081-0",
+        "ipl-cand-d0079-0",
         "ipl-prot-d0080-0"
       ],
       "protection_path": []
@@ -1912,7 +1544,7 @@
       "dst_router": "router_10",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0083-0"
+        "ipl-cand-d0014-0"
       ],
       "protection_path": []
     },
@@ -1922,7 +1554,7 @@
       "dst_router": "router_16",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0083-0",
+        "ipl-cand-d0014-0",
         "ipl-cand-d0009-0"
       ],
       "protection_path": []
@@ -1933,8 +1565,8 @@
       "dst_router": "router_3",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0083-0",
-        "ipl-cand-d0011-0"
+        "ipl-prot-d0080-0",
+        "ipl-prot-d0074-0"
       ],
       "protection_path": []
     },
@@ -1944,11 +1576,11 @@
       "dst_router": "router_7",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-cand-d0083-0",
-        "ipl-cand-d0013-0"
+        "ipl-prot-d0080-0"
       ],
       "protection_path": [
-        "ipl-prot-d0086-0"
+        "ipl-cand-d0014-0",
+        "ipl-cand-d0070-0"
       ]
     },
     {
@@ -1957,7 +1589,7 @@
       "dst_router": "router_8",
       "demand_gbps": 100.0,
       "working_path": [
-        "ipl-prot-d0086-0",
+        "ipl-prot-d0080-0",
         "ipl-cand-d0079-0"
       ],
       "protection_path": []
