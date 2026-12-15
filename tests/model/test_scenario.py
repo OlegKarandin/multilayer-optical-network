@@ -287,7 +287,7 @@ def _services_sharing_the_duct(protection_constraints):
     built = build_operating_network(
         m, seed=0, qot=ConstQot(), target_mean_util=0.5, max_util_cap=1.0,
         protected_fraction=1.0, protection_constraints=protection_constraints,
-        max_iters=3, settle=lambda w: None).model
+        max_iters=5, settle=lambda w: None).model
     protected = [s for s in built.list_services() if s.protection_path]
     assert protected, "expected protected services to check"
     return [s.id for s in protected
