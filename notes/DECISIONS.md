@@ -4,6 +4,8 @@ _One or two lines each, newest first within a section. Source = where the decisi
 design rules are in `CLAUDE.md` and are not repeated here. "Project memory" = Claude's local notes._
 
 ## Decisions in force
+- 2026-12-16 — Write the test that compares the adapter with GNPy run directly (postponed on 2026-08-04). Why: the
+  random-operation hunt checks the bookkeeping, not the GNPy numbers. Source: user.
 - 2026-12-15 — Failing a site by its name (`B`) means failing its ROADM (`roadm_B`), and failing an unknown name is
   an error. Why: both reported "nothing went down", so a typo looked like a harmless failure. Source: user.
 - 2026-12-15 — Each direction of an IP link has its lightpath's full data rate. Why: the two directions are
@@ -52,10 +54,6 @@ design rules are in `CLAUDE.md` and are not repeated here. "Project memory" = Cl
 - 2026-07-10 — Every transceiver sits behind a ROADM, in tests too ("a transceiver without the ROADM is
   nonsense, even for a test"). In general, prefer the physically faithful model to a shortcut that gives
   the same number. Source: user, project memory.
-
-## Postponed by the user
-- 2026-08-04 — A test comparing the adapter with GNPy's own propagation run directly. Source: user, project
-  memory.
 
 ## Rejected or tried and failed (do not propose again without new evidence)
 - 2026-08-23 — Replacing NetworkX's shortest-path search with SciPy's. Why not: measured at 0.4x the speed
