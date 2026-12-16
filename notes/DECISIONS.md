@@ -11,7 +11,7 @@ are gone._
 ## Decisions in force
 - 2026-12-16 — An SRLG or risk-group name in `avoid` that the network does not have is an error. Why: ignored, a typo
   means "avoid nothing"; the same rule as for failing an unknown name. Source: user.
-- 2026-12-16 — Version 0.3.0 is pushed and released after the code comments are cleaned. Source: user.
+- 2026-12-16 — Version 0.3.0 is released, after the code comments were cleaned. Source: user.
 - 2026-12-16 — Lightpaths with different symbol rates may share a network. Signal quality is probed once per symbol
   rate, among neighbours of the slowest mode (before, 2026-07-24: with one mode for all). Why: a slow neighbour
   disturbs more, so ignoring it was too optimistic. Source: user; the worst-case rule is Claude's proposal.
@@ -25,7 +25,8 @@ are gone._
   Source: user.
 - 2026-12-16 — Code comments hold no codes such as "S4-4" or "Task A6", only the reason in words (cleaned out
   2026-12-16). Why: only the removed documents explained them. Source: user.
-- 2026-12-16 — The server stays on simulator v0.2.3 for now. Source: user.
+- 2026-12-16 — The server moves to 0.3.0; the storm client stays on v0.2.3. Why: moving the client means rebuilding its
+  saved networks. Source: user.
 - 2026-12-16 — Write the test that compares the adapter with GNPy run directly (postponed on 2026-08-04). Why: the
   random-operation hunt checks the bookkeeping, not the GNPy numbers. Source: user.
 - 2026-12-15 — Failing a site by its name (`B`) means failing its ROADM (`roadm_B`), and failing an unknown name is

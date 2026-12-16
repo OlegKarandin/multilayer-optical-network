@@ -14,7 +14,7 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
 ```
 
 ## Now
-- Local `master`, not pushed, still version 0.2.3: fixes for the 13 reviewed bugs and 24 later ones, the self-check
+- Version 0.3.0 (2026-12-16). New since 0.2.3: fixes for the 13 reviewed bugs and 24 later ones, the self-check
   mode (the model tests its own consistency), two-way lightpaths, the random-operation hunt, the comparison with GNPy
   run directly (they agree to 0.0001 dB), one IP link per lightpath, mixed symbol rates, the brute-force route test, the notes.
 - Also in it, the faults found through the server: a failed lightpath stays down when its mode or a neighbour changes;
@@ -25,14 +25,8 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
 - The local folder still has the old name: close everything in it, then run `rename-simulator-folder.ps1` one level up.
 
 ## Next
-1. Push, let GitHub test the installed package, release 0.3.0 (approved 2026-12-16; needs a temporary bypass of the
-   branch protection).
-2. The server stays on v0.2.3 for now: moving means rebuilding the client's saved networks.
-   To move, the server needs:
-   - `offered_load_per_direction` and `reserved_per_direction` instead of the two `..._per_link` functions;
-   - the return lines (`two_way_lines`) in its own clash check, `_occupied_slot_error`;
-   - `test_inject_failure_tool_unknown_asset_does_not_down_lightpath` to expect an error.
-3. Not scheduled: keeping the routing graph between calls (9% of a repeated call, measured 2026-08-23; a stale graph
+1. The server moves to 0.3.0 (branch `simulator-0.3.0` there); the storm client stays on v0.2.3 with the present server.
+2. Not scheduled: keeping the routing graph between calls (9% of a repeated call, measured 2026-08-23; a stale graph
    would give wrong answers); naming which neighbouring channel caused a margin loss.
 
 ## Waiting for the user

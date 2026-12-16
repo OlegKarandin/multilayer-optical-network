@@ -7,7 +7,7 @@ allow the optical layer to be used independently without loading IP modules.
 
 from typing import TYPE_CHECKING
 
-__version__ = "0.1.0"
+__version__ = "0.3.0"
 
 _LAZY_IMPORTS = {
     "NetworkModel": (".model.network", "NetworkModel"),
