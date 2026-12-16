@@ -147,6 +147,8 @@ def nf_type_variety(nf_db: float) -> str:
 
 def _adv_config_path(nf: float, tmpdir: Path) -> str:
     """Write an advanced_model NF config file and return its path string."""
+    from gnpy.core.parameters import DEFAULT_EDFA_CONFIG
+
     cfg = {
         # S3-3: a flat (degree-0) polynomial — NF is constant across gain, not
         # gain-dependent as on a real EDFA. Required shape for CLAUDE.md's
@@ -160,7 +162,9 @@ def _adv_config_path(nf: float, tmpdir: Path) -> str:
         "f_min": AMP_BAND.f_min_hz,
         "f_max": AMP_BAND.f_max_hz,
         "nf_ripple": [0.0],
-        "dgt": [1.0],
+        # How a tilt spreads over the band: GNPy's own default curve. It divides by the
+        # slope of this curve, so a flat one gives nonsense for a tilted amplifier.
+        "dgt": list(DEFAULT_EDFA_CONFIG["dgt"]),
         "gain_ripple": [0.0],
     }
     p = tmpdir / f"adv_nf_{nf:g}.json"

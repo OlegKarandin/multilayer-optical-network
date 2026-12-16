@@ -10,17 +10,15 @@ Design contract:
 gnpy single-channel limitation:
     gnpy's EDFA ``interpol_params`` computes ``slot_width`` as
     ``channel_freq[1] - channel_freq[0]``, which fails with only one carrier.
-    When the loading state contains exactly one channel, a lightweight dummy
-    channel (at ``probe_freq + 100 GHz``) is injected so the EDFA can
-    interpolate.  The dummy does not affect the probe channel's GSNR: NLI
-    cross-talk between two adjacent channels on this toy 2-span topology is
-    < 0.1 µdB (verified empirically).  Results for the probe channel are
-    extracted by frequency index; the dummy is discarded.
+    When the loading state contains exactly one channel, a helper channel is added
+    at the far end of the band and its result is discarded. There it costs the probe
+    0.0003 dB; next to the probe it cost 0.015 dB (measured over three links).
 """
 
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from pathlib import Path
 from typing import NamedTuple, Optional, Tuple
 
@@ -29,7 +27,6 @@ from ..model.assets import Direction
 from ..model.optical_network import OpticalNetworkModel
 from ..model.qot import ElementSnapshot, QoTBreakdown, QoTState
 from ..model.qot_results import QoTResultStore, QoTCache
-from .bands import SI_BAND
 from .loading import Channel, LoadingState
 from .translate import (
     build_si_for_loading,
@@ -38,52 +35,24 @@ from .translate import (
     reverse_oms_sequence,
 )
 
-# Spacing (Hz) used for the synthetic dummy channel injected when the loading
-# state contains only a single carrier.
-_DUMMY_SPACING_HZ = 100e9
-
-# SI band upper edge (Hz). Sourced from the single canonical SI band (bands.py,
-# 191.3–196.1 THz), which synthesize.py also builds the SI config from, so the two
-# can no longer drift (S3-10). A single-channel dummy must stay within this edge;
-# near the top of the band the default ``probe + 100 GHz`` placement would land
-# out of band (S4-1/A6).
-_SI_F_MAX_HZ = SI_BAND.f_max_hz
-
-
 def _ensure_min_two_channels(loading: LoadingState, probe_freq_hz: float) -> LoadingState:
-    """Return a loading state with at least two channels.
+    """Return a loading state with at least two channels, ascending in frequency.
 
-    If *loading* already has ≥ 2 channels, return it unchanged.  Otherwise
-    inject a dummy channel one ``_DUMMY_SPACING_HZ`` step away from the probe so
-    that gnpy EDFAs (which require ≥ 2 carriers) can propagate.
+    A lone channel gets a helper (gnpy's EDFAs need two carriers) at the farther end of
+    the grid, where it adds the least nonlinear noise: one channel in from the edge, as
+    gnpy's default amplifier band cuts the last one. The helper has the probe's mode,
+    width and power."""
+    from ..model.spectrum import SpectrumGrid
 
-    The dummy is placed *above* the probe by default, but *below* it when the
-    above position would exceed the SI band edge (``_SI_F_MAX_HZ``) — otherwise a
-    probe near the top of the band would push the dummy out of band (S4-1/A6).
-    The returned channels are frequency-ascending so the frequency-resolved probe
-    index still aligns with gnpy's (frequency-ordered) SI arrays.
-
-    The dummy uses the same mode_id as the probe channel so that
-    ``build_si_for_loading`` receives a consistent label.  Its GSNR contribution
-    to the probe channel is negligible (< 0.1 µdB on the toy topology).
-    """
     if len(loading.channels) >= 2:
         return loading
     probe = loading.channels[0]
-    above = probe_freq_hz + _DUMMY_SPACING_HZ
-    if above <= _SI_F_MAX_HZ:
-        dummy_freq_hz, ordered = above, (probe,)  # probe first (ascending)
-    else:
-        dummy_freq_hz, ordered = probe_freq_hz - _DUMMY_SPACING_HZ, None
-    dummy = Channel(
-        center_freq_hz=dummy_freq_hz,
-        slot_width_hz=probe.slot_width_hz,
-        power_dbm=probe.power_dbm,
-        mode_id=probe.mode_id,
-    )
-    # Keep channels frequency-ascending: dummy below → dummy first, else probe first.
-    channels = (dummy, probe) if ordered is None else (probe, dummy)
-    return LoadingState(channels=channels)
+    grid = SpectrumGrid.default()
+    far = max((grid.freq(1), grid.freq(grid.num_slots - 2)),
+              key=lambda f: abs(f - probe_freq_hz))
+    helper = replace(probe, center_freq_hz=far)
+    return LoadingState(channels=tuple(sorted((probe, helper),
+                                              key=lambda c: c.center_freq_hz)))
 
 
 def _find_probe_index(loading: LoadingState, probe_freq_hz: float) -> int:
@@ -635,7 +604,7 @@ def compute_qot(
     # ------------------------------------------------------------------ post-propagation penalties
     final_gsnr_db, final_osnr_db = _apply_penalties(
         pr.si, probe_idx, pr.uids_list, pr.elements, pr.roadm_propagated,
-        pr.baud_rate, pr.final_gsnr_db, pr.final_osnr_db)
+        float(pr.si.baud_rate[probe_idx]), pr.final_gsnr_db, pr.final_osnr_db)
 
     # Usable margin: raw GSNR headroom LESS the model's design margin, so
     # QoTState.mode_feasible (margin_db >= 0) is the single gate everything else
@@ -941,8 +910,8 @@ def harvest_qot(
     ``compute_qot`` for that slot instead.
 
     The returned dict may be missing entries for slots an amplifier or ROADM's
-    passband edge filters demux out (e.g. under this repo's grid/amp-band
-    config, the topmost grid slot is always dropped) — callers must check
+    passband edge filters demux out (none with this repo's grid and amplifier
+    band, see bands.py) — callers must check
     membership (``slot in vec``) rather than assume every requested slot comes
     back.
 
@@ -978,7 +947,7 @@ def harvest_qot(
         gsnr_db, osnr_db = _extract_gsnr_osnr(pr.si, i)
         gsnr_db, osnr_db = _apply_penalties(
             pr.si, i, pr.uids_list, pr.elements, pr.roadm_propagated,
-            pr.baud_rate, gsnr_db, osnr_db)
+            float(pr.si.baud_rate[i]), gsnr_db, osnr_db)
         slot = grid.slot_of(float(freq_hz))
         out[slot] = QoTState(
             gsnr_db=gsnr_db,

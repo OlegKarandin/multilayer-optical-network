@@ -1,9 +1,7 @@
 """QoT diagnostics — Stage 4 diagnostics & guards (Steps E, F, G).
 
-Step E (S4-1/A6): the single-channel dummy is placed at ``probe + 100 GHz``. Near
-the top of the SI band that lands out of band, so it must be placed *below* the
-probe instead — while keeping the loading frequency-ascending (the ``probe_idx``
-alignment invariant that ``_per_path_loading`` documents).
+Step E (S4-1/A6): GNPy cannot run a single channel, so a helper is added at the far end
+of the band, inside it, with the channels kept ascending in frequency.
 
 Step F (S4-7/A5): the limiting-element diagnostic takes ``min`` over GSNR deltas
 *including* the first-noise ``inf → finite`` transition (``finite - inf = -inf``),
@@ -18,10 +16,10 @@ else ``si`` enters the chain without tx_power initialisation.
 """
 import math
 
+import pytest
 from gnpy.core.elements import Transceiver as GnpyTrx
 
 from multilayer_optical_network.gnpy_adapter.adapter import (
-    _SI_F_MAX_HZ,
     _ensure_min_two_channels,
     _find_launch_transceiver,
     compute_qot,
@@ -54,29 +52,14 @@ def _line_ab_model() -> "NetworkModel":
 
 
 # ----------------------------------------------------------------- Step E
-def test_mid_band_dummy_is_placed_above_probe():
-    """Regression: away from the band edge the dummy stays at probe + 100 GHz."""
-    probe_freq = 193.4e12
+@pytest.mark.parametrize("probe_freq, helper_freq", [
+    (193.4e12, 196.0e12), (191.4e12, 196.0e12), (196.1e12, 191.5e12)])
+def test_the_helper_of_a_single_channel_is_at_the_far_end(probe_freq, helper_freq):
     probe = Channel(probe_freq, 100e9, None, MODE)
     result = _ensure_min_two_channels(LoadingState((probe,)), probe_freq)
-    freqs = [c.center_freq_hz for c in result.channels]
-    assert freqs == [probe_freq, probe_freq + 100e9]
-
-
-def test_band_edge_dummy_is_placed_below_and_stays_in_band():
-    """A probe at the top of the SI band must not push the dummy out of band."""
-    probe_freq = _SI_F_MAX_HZ  # top grid slot (196.1 THz)
-    probe = Channel(probe_freq, 100e9, None, MODE)
-    result = _ensure_min_two_channels(LoadingState((probe,)), probe_freq)
-    freqs = [c.center_freq_hz for c in result.channels]
-    assert len(freqs) == 2
-    # The dummy must remain within the SI band, i.e. not exceed the upper edge.
-    assert max(freqs) <= _SI_F_MAX_HZ
-    # Channels must stay frequency-ascending so the frequency-resolved probe_idx
-    # aligns with gnpy's SI arrays (the _per_path_loading invariant).
-    assert freqs == sorted(freqs)
-    # The probe itself must survive unchanged.
-    assert probe_freq in freqs
+    assert probe in result.channels
+    assert [c.center_freq_hz for c in result.channels] == pytest.approx(
+        sorted((probe_freq, helper_freq)))
 
 
 # ----------------------------------------------------------------- Step F

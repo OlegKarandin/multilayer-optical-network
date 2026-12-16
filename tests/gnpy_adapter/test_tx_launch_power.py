@@ -1,11 +1,10 @@
 """Step TX (S2-3 + S3-9): the transponder launch power (which sets the TX-OSNR
-noise floor, noise_tx = tx_power / tx_osnr_linear) is a separate concept from the
-per-channel fiber-input power (pch, = the ROADM target_pch_out ~ -20 dBm).
+noise floor, noise_tx = tx_power / tx_osnr_linear) is a separate parameter from the
+power at which a channel reaches the first ROADM (pch).
 
 build_si_for_loading must build gnpy's `tx_power` from a dedicated
 `tx_launch_power_dbm` (default 0 dBm, the standard coherent transponder
-reference), NOT from the -20 dBm pch default which made the TX-OSNR budget 20 dB
-too optimistic.
+reference), not from pch, so that a weak channel does not get a lower noise floor.
 """
 from multilayer_optical_network.gnpy_adapter.loading import Channel, LoadingState
 from multilayer_optical_network.gnpy_adapter.translate import build_si_for_loading
@@ -13,14 +12,14 @@ from multilayer_optical_network.gnpy_adapter.translate import build_si_for_loadi
 LOADING = LoadingState((Channel(193.4e12, 100e9, None, "M"),))
 
 
-def test_tx_power_defaults_to_launch_power_not_pch():
+def test_a_transmitter_sends_0_dbm_unless_told_otherwise():
     si = build_si_for_loading(LOADING, baud_rate=87.5e9, roll_off=0.15)
     # tx_power (launch noise floor) defaults to 0 dBm = 1e-3 W ...
     assert abs(float(si.tx_power[0]) - 1e-3) < 1e-12, (
         f"tx_power must be the 0 dBm launch reference, got {float(si.tx_power[0]):.3e} W"
     )
-    # ... while the fiber-input signal power stays at the -20 dBm pch default.
-    assert abs(float(si.signal[0]) - 1e-5) < 1e-12
+    # ... and the first ROADM receives as much, to bring it down to its own target.
+    assert abs(float(si.signal[0]) - 1e-3) < 1e-12
 
 
 def test_tx_power_scales_with_launch_param_independent_of_pch():

@@ -3,7 +3,7 @@
   "meta": {
     "topology_path": "src/multilayer_optical_network/data/german_17.json",
     "gnpy_version": "2.14.0",
-    "built_at": "2026-12-16T15:09:53.739353+00:00",
+    "built_at": "2026-12-16T18:11:52.125659+00:00",
     "params": {
       "seed": 0,
       "target_mean_util": 0.4,
@@ -184,9 +184,9 @@
       "mode_id": "800G@15.1dB",
       "center_freq_hz": 191400000000000.0,
       "qot": {
-        "gsnr_db": 17.96373770252117,
-        "osnr_db": 18.055330016922014,
-        "margin_db": 2.3637377025211688,
+        "gsnr_db": 17.982385945644406,
+        "osnr_db": 18.05540033166715,
+        "margin_db": 2.3823859456444065,
         "limiting_element_id": "amp_10_7_0"
       }
     },
@@ -198,9 +198,9 @@
       "mode_id": "800G@15.1dB",
       "center_freq_hz": 191400000000000.0,
       "qot": {
-        "gsnr_db": 17.173768187937547,
-        "osnr_db": 17.251721272056805,
-        "margin_db": 1.5737681879375476,
+        "gsnr_db": 17.189690453115407,
+        "osnr_db": 17.251812573565285,
+        "margin_db": 1.5896904531154075,
         "limiting_element_id": "amp_10_9_0"
       }
     },
@@ -212,9 +212,9 @@
       "mode_id": "800G@15.1dB",
       "center_freq_hz": 191400000000000.0,
       "qot": {
-        "gsnr_db": 19.277553535238567,
-        "osnr_db": 19.308572874295827,
-        "margin_db": 3.6775535352385678,
+        "gsnr_db": 19.283893085590115,
+        "osnr_db": 19.308585979703384,
+        "margin_db": 3.6838930855901157,
         "limiting_element_id": "amp_13_14_0"
       }
     },
@@ -226,9 +226,9 @@
       "mode_id": "800G@15.1dB",
       "center_freq_hz": 191400000000000.0,
       "qot": {
-        "gsnr_db": 18.331228550788442,
-        "osnr_db": 18.38170682629314,
-        "margin_db": 2.731228550788442,
+        "gsnr_db": 18.341543064613866,
+        "osnr_db": 18.381744420185807,
+        "margin_db": 2.7415430646138663,
         "limiting_element_id": "amp_15_16_0"
       }
     },
@@ -268,9 +268,9 @@
       "mode_id": "800G@15.1dB",
       "center_freq_hz": 191400000000000.0,
       "qot": {
-        "gsnr_db": 18.28089514559553,
-        "osnr_db": 18.37814525689127,
-        "margin_db": 2.68089514559553,
+        "gsnr_db": 18.30067133544249,
+        "osnr_db": 18.378206023303,
+        "margin_db": 2.7006713354424914,
         "limiting_element_id": "amp_7_8_0"
       }
     },
@@ -329,9 +329,9 @@
       "mode_id": "800G@15.1dB",
       "center_freq_hz": 191400000000000.0,
       "qot": {
-        "gsnr_db": 18.93510824511101,
-        "osnr_db": 19.01803171282442,
-        "margin_db": 3.3351082451110106,
+        "gsnr_db": 18.95197381712066,
+        "osnr_db": 19.01806438202159,
+        "margin_db": 3.35197381712066,
         "limiting_element_id": "amp_3_7_0"
       }
     },
@@ -357,9 +357,9 @@
       "mode_id": "800G@15.1dB",
       "center_freq_hz": 191400000000000.0,
       "qot": {
-        "gsnr_db": 17.92820054982739,
-        "osnr_db": 17.997134004810967,
-        "margin_db": 2.3282005498273914,
+        "gsnr_db": 17.94226958227827,
+        "osnr_db": 17.99719230851509,
+        "margin_db": 2.3422695822782718,
         "limiting_element_id": "amp_7_9_0"
       }
     }
@@ -1492,5 +1492,6 @@
       "protection_path": []
     }
   ],
+  "removed_ip_links": [],
   "failed_assets": []
 }

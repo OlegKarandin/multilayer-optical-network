@@ -366,7 +366,7 @@ def test_sensitivity_isolates_downstream_leak_on_multispan_path():
                              mode_id=MODE, loading=loading)
 
     perturbed = next(r for r in res.rows if r.element_id == "amp_0_1_0")
-    assert perturbed.gsnr_contribution_delta_db == pytest.approx(-1.534694, abs=1e-3)
+    assert perturbed.gsnr_contribution_delta_db == pytest.approx(-1.538723, abs=1e-3)
 
     # Downstream, untouched amps must now be isolated (~0), not leaking a
     # fraction of the upstream perturbation.

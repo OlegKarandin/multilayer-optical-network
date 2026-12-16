@@ -28,8 +28,8 @@ def _gsnr_of_lp1(add_disjoint_lp2: bool, lp2_freq_hz: float = 193.5e12) -> float
 
 
 def test_disjoint_fiber_lightpath_is_not_an_interferer():
-    # 193.7 THz keeps lp2 clear of the single-carrier dummy (probe + 100 GHz =
-    # 193.5), so the old global comb's phantom interferer is genuinely exercised.
+    # 193.7 THz is not where the helper of a single channel goes, so the old global
+    # comb's phantom interferer is genuinely exercised.
     g_alone = _gsnr_of_lp1(add_disjoint_lp2=False)
     g_with = _gsnr_of_lp1(add_disjoint_lp2=True, lp2_freq_hz=193.7e12)
     assert abs(g_with - g_alone) < 1e-6, (

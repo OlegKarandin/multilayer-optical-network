@@ -125,7 +125,7 @@ def build_si_for_loading(
     baud_rate: float,
     roll_off: float,
     tx_osnr: float = DEFAULT_TX_OSNR_DB,
-    tx_power_dbm: float = -20.0,
+    tx_power_dbm: float = 0.0,
     tx_launch_power_dbm: float = 0.0,
 ) -> Any:
     """Build a gnpy SpectralInformation with one carrier per channel in *loading*.
@@ -144,16 +144,16 @@ def build_si_for_loading(
     tx_osnr:
         Transmitter OSNR in dB.
     tx_power_dbm:
-        Default per-channel *fiber-input* power (pch) in dBm used when the
-        channel's own ``power_dbm`` is ``None`` (S2-2). This is the ROADM
-        ``target_pch_out`` the channel enters the line at. Defaults to -20 dBm
-        (1e-5 W). A channel carrying a literal 0.0 now means 0 dBm, not "default".
+        Default power in dBm at which a channel reaches the first ROADM, used when
+        the channel's own ``power_dbm`` is ``None`` (S2-2). The ROADM brings it down
+        to its ``target_pch_out_db``. It can only attenuate: with the former default
+        of -20 dBm, a ROADM set higher than that had no effect.
     tx_launch_power_dbm:
         The *transponder launch* power in dBm, distinct from pch. It sets gnpy's
         ``tx_power`` and hence the TX-OSNR noise floor
         (``noise_tx = tx_power / tx_osnr_linear``). Defaults to 0 dBm (1e-3 W),
-        the standard coherent-pluggable reference. Building this from the -20 dBm
-        pch default would make the TX-OSNR budget 20 dB too optimistic (S2-3).
+        the standard coherent-pluggable reference. A separate parameter, so that a
+        weak channel does not get a lower noise floor with it (S2-3).
     """
     from gnpy.core.info import create_arbitrary_spectral_information
 
