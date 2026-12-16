@@ -38,7 +38,7 @@ import networkx as nx
 from .network import NetworkModel
 from .self_check_ip import checked, path_rules
 from .exposure import (
-    path_basis_keys, split_shared_keys, oms_routing_assets, level_is_significant,
+    check_basis_and_level, level_is_significant, oms_routing_assets, path_basis_keys, split_shared_keys,
 )
 
 
@@ -127,6 +127,40 @@ def oms_length_km(model: NetworkModel, oms_id: str) -> float:
     return total
 
 
+_AVOID_KEYS = ("assets", "srlgs", "risk_groups")
+_CONSTRAINT_KEYS = ("avoid", "basis", "level", "best_effort")
+
+
+def _known_keys(what: str, given: object, known: Tuple[str, ...]) -> dict:
+    """*given* as a dict, or ValueError. A misspelt key must not read as "no constraint"."""
+    if given is None:
+        return {}
+    if not isinstance(given, dict):
+        raise ValueError(f"{what} must be a dict with the keys {known}, got {given!r}")
+    unknown = [key for key in given if key not in known]
+    if unknown:
+        raise ValueError(f"{what}: unknown keys {unknown}; known are {known}")
+    return given
+
+
+def read_avoid(avoid: Optional[dict]) -> Tuple[frozenset, frozenset, frozenset]:
+    """The assets, SRLG ids and risk-group ids an `avoid` names."""
+    given = _known_keys("avoid", avoid, _AVOID_KEYS)
+    for key, names in given.items():
+        if isinstance(names, str):
+            raise ValueError(f"avoid: {key!r} must be a list of names, got {names!r}")
+    assets, srlgs, risk_groups = (frozenset(given.get(key) or ()) for key in _AVOID_KEYS)
+    return assets, srlgs, risk_groups
+
+
+def check_constraints(constraints: Optional[dict]) -> dict:
+    """*constraints* as a dict, after refusing with ValueError what no solver reads."""
+    given = _known_keys("constraints", constraints, _CONSTRAINT_KEYS)
+    read_avoid(given.get("avoid"))
+    check_basis_and_level(given.get("basis", "physical"), given.get("level", "link"))
+    return given
+
+
 def _avoid_sets(
     model: NetworkModel, constraints: Optional[dict],
 ) -> Tuple[frozenset, frozenset, frozenset]:
@@ -148,11 +182,8 @@ def _avoid_sets(
     failed_assets() into avoid_assets here — the SAME set `forbidden_oms` already
     prunes on — reuses the existing avoid-constraint filtering mechanism instead
     of adding a second, parallel one."""
-    avoid = (constraints or {}).get("avoid") or {}
-    avoid_assets = frozenset(avoid.get("assets", ())) | model.failed_assets()
-    return (avoid_assets,
-            frozenset(avoid.get("srlgs", ())),
-            frozenset(avoid.get("risk_groups", ())))
+    assets, srlgs, risk_groups = read_avoid(check_constraints(constraints).get("avoid"))
+    return assets | model.failed_assets(), srlgs, risk_groups
 
 
 def forbidden_oms(

@@ -28,7 +28,7 @@ from .plan import apply_op, RerouteService
 from .qot import QoTState
 from .self_check_ip import allocation_rules, checked, rsa_rules
 from .solvers import (
-    OmsPath, SolverStatus, compute_paths, iter_path_pairs,
+    OmsPath, SolverStatus, check_constraints, compute_paths, iter_path_pairs,
 )
 from .validate import Violation
 from .spectrum import (
@@ -488,7 +488,7 @@ def _place_protected(
 
 
 def _demand_constraints(d: dict) -> Tuple[str, str, bool]:
-    c = d.get("constraints", {}) or {}
+    c = check_constraints(d.get("constraints"))
     return c.get("basis", "physical"), c.get("level", "link"), c.get("best_effort", False)
 
 
@@ -747,7 +747,7 @@ def _pack(    model: NetworkModel, qot: QotEvaluator, demands: Sequence[dict],
         # a groomed leg bottlenecks the WHOLE demand. Filtering must narrow the search,
         # never remove the only answer, so fall back to the unfiltered graph (degraded
         # grooms included) when it leaves nothing, or leaves no disjoint pair.
-        avoid = _forbidden_assets(work, (d.get("constraints") or {}).get("avoid"))
+        avoid = _forbidden_assets(work, check_constraints(d.get("constraints")).get("avoid"))
         g = build_layered_graph(work, avoid, grid=grid, min_residual_gbps=gbps)
         if protected:
             basis, level, be = _demand_constraints(d)

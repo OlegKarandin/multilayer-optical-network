@@ -116,6 +116,18 @@ def lightpath_names(model: NetworkModel, lightpath_ids: Iterable[str]) -> Frozen
                      for name in (lp_id, *model.ip_links_for_lightpath(lp_id)))
 
 
+BASES = ("physical", "srlg", "risk_group", "union")
+LEVELS = ("node", "link", "srlg", "risk_group")
+
+
+def check_basis_and_level(basis: str, level: str) -> None:
+    """Raise ValueError on a name that is neither, rather than compare something else."""
+    if basis not in BASES:
+        raise ValueError(f"unknown basis {basis!r}: it must be one of {BASES}")
+    if level not in LEVELS:
+        raise ValueError(f"unknown level {level!r}: it must be one of {LEVELS}")
+
+
 def level_is_significant(basis: str) -> bool:
     """True iff `level` actually affects path_basis_keys' output for `basis`.
     `physical` and `union` both include a physical component that branches on
@@ -167,6 +179,7 @@ def path_basis_keys(
       keys — disjoint under union means disjoint under all of them, subject to
       the srlg/risk_group level caveat above.
     """
+    check_basis_and_level(basis, level)
     endpoint_nodes, endpoint_roadms = path_endpoint_exclusions(
         model, oms_sequence, endpoints=endpoints)
     # Exclude the path's own endpoints under EVERY basis: an endpoint shared by
@@ -226,12 +239,10 @@ def path_basis_keys(
         add_srlg()
     elif basis == "risk_group":
         add_risk_group()
-    elif basis == "union":
+    else:
         add_physical()
         add_srlg()
         add_risk_group()
-    else:
-        raise ValueError(f"unknown basis {basis!r}")
     return frozenset(keys)
 
 

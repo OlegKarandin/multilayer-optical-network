@@ -135,6 +135,50 @@ def service_oms_sequence(model: NetworkModel, ip_path: Tuple[str, ...]) -> Tuple
     return tuple(seq)
 
 
+def _fields(what: str, raw: object, *known: str) -> dict:
+    if not isinstance(raw, dict):
+        raise PlanError(f"{what} must be a dict, got {raw!r}")
+    unknown = [key for key in raw if key not in known]
+    if unknown:
+        raise PlanError(f"{what}: unknown keys {unknown}; known are {known}")
+    return raw
+
+
+def _names(what: str, raw: object) -> Tuple[str, ...]:
+    if not isinstance(raw, (list, tuple)):
+        raise PlanError(f"{what} must be a list of names, got {raw!r}")
+    return tuple(raw)
+
+
+def _op_from_dict(raw: object) -> PlanOp:
+    kind = raw["op"] if isinstance(raw, dict) else None
+    if kind == "provision_lightpath":
+        _fields(kind, raw, "op", "lightpath", "ip_link")
+        lp = _fields("lightpath", raw["lightpath"],
+                     "id", "oms_sequence", "mode_id", "center_freq_hz")
+        lightpath = Lightpath(
+            id=lp["id"], oms_sequence=_names("oms_sequence", lp["oms_sequence"]),
+            mode_id=lp["mode_id"], center_freq_hz=lp["center_freq_hz"])
+        if raw.get("ip_link") is None:
+            return ProvisionLightpath(lightpath=lightpath)
+        link = _fields("ip_link", raw["ip_link"], "id", "a_router", "z_router", "lightpath_id")
+        return ProvisionLightpath(lightpath=lightpath, ip_link=IPLink(
+            id=link["id"], a_router=link["a_router"], z_router=link["z_router"],
+            lightpath_id=lightpath.id))
+    if kind == "teardown_lightpath":
+        _fields(kind, raw, "op", "lightpath_id")
+        return TeardownLightpath(lightpath_id=raw["lightpath_id"])
+    if kind == "reroute_service":
+        _fields(kind, raw, "op", "service_id", "ip_path", "which")
+        return RerouteService(service_id=raw["service_id"],
+                              ip_path=_names("ip_path", raw["ip_path"]),
+                              which=raw.get("which", "working"))
+    if kind == "set_modulation_format":
+        _fields(kind, raw, "op", "lightpath_id", "mode_id")
+        return SetModulationFormat(lightpath_id=raw["lightpath_id"], mode_id=raw["mode_id"])
+    raise PlanError(f"unknown op kind {kind!r} in {raw!r}")
+
+
 def plan_from_dict(data: dict) -> Plan:
     """Parse the MCP-facing plan JSON into typed ops.
 
@@ -147,36 +191,18 @@ def plan_from_dict(data: dict) -> Plan:
        "which": "working"|"protection"  # optional, defaults "working"},
       {"op": "set_modulation_format", "lightpath_id": ..., "mode_id": ...}]}
 
-    Raises PlanError (not a raw KeyError) on any missing required key, so a
-    malformed plan is a typed, structured failure at every call site --
-    including the two independent server.py call sites (validate_plan,
-    commit_plan) that evaluate this function before their own bodies start.
+    Raises PlanError, never a raw KeyError or TypeError, on anything it cannot read: a
+    missing key, and also an unknown one, since a misspelt optional key would silently mean
+    something else. An empty list of ops is a valid plan: it checks the network as it is.
     """
+    if not isinstance(data, dict) or not isinstance(data.get("ops"), (list, tuple)):
+        raise PlanError(f"a plan is a dict with a list under 'ops', got {data!r}")
     ops: list[PlanOp] = []
-    try:
-        for raw in data.get("ops", []):
-            kind = raw["op"]
-            if kind == "provision_lightpath":
-                lp = raw["lightpath"]
-                lightpath = Lightpath(
-                    id=lp["id"], oms_sequence=tuple(lp["oms_sequence"]),
-                    mode_id=lp["mode_id"], center_freq_hz=lp["center_freq_hz"])
-                ipl = raw.get("ip_link")
-                ip_link = None if ipl is None else IPLink(
-                    id=ipl["id"], a_router=ipl["a_router"], z_router=ipl["z_router"],
-                    lightpath_id=lightpath.id)
-                ops.append(ProvisionLightpath(lightpath=lightpath, ip_link=ip_link))
-            elif kind == "teardown_lightpath":
-                ops.append(TeardownLightpath(lightpath_id=raw["lightpath_id"]))
-            elif kind == "reroute_service":
-                ops.append(RerouteService(service_id=raw["service_id"],
-                                          ip_path=tuple(raw["ip_path"]),
-                                          which=raw.get("which", "working")))
-            elif kind == "set_modulation_format":
-                ops.append(SetModulationFormat(lightpath_id=raw["lightpath_id"],
-                                               mode_id=raw["mode_id"]))
-            else:
-                raise PlanError(f"unknown op kind {kind!r}")
-    except KeyError as exc:
-        raise PlanError(f"malformed plan: missing key {exc}") from exc
+    for i, raw in enumerate(data["ops"]):
+        try:
+            ops.append(_op_from_dict(raw))
+        except PlanError as exc:
+            raise PlanError(f"op {i}: {exc}") from exc
+        except KeyError as exc:
+            raise PlanError(f"op {i}: malformed plan: missing key {exc}") from exc
     return Plan(ops=tuple(ops))

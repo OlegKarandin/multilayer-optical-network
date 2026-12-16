@@ -16,7 +16,7 @@ from typing import Callable, FrozenSet, Optional
 
 from .network import NetworkModel
 from .multilayer_graph import Placement, place_demands
-from .solvers import SolverStatus
+from .solvers import SolverStatus, read_avoid
 from .spectrum import FillPolicy, SpectrumGrid
 
 
@@ -29,10 +29,8 @@ def _forbidden_assets(model: NetworkModel, avoid: Optional[dict]) -> FrozenSet[s
     condemn its healthy end ROADMs (which would prune parallel survivor OMS
     sharing those nodes). Failed assets are not added here: build_layered_graph
     prunes them for every caller."""
-    avoid = avoid or {}
-    bad = set(avoid.get("assets", ()))
-    avoid_srlgs = set(avoid.get("srlgs", ()))
-    avoid_rgs = set(avoid.get("risk_groups", ()))
+    assets, avoid_srlgs, avoid_rgs = read_avoid(avoid)
+    bad = set(assets)
     if avoid_srlgs:
         for g in model.list_srlgs():
             if g.id in avoid_srlgs:

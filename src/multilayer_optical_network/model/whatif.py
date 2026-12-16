@@ -236,7 +236,8 @@ def inject_degradation(
     """Perturb impairment on a branch, recompute, report threshold crossings.
 
     asset_id must be a known amplifier (for nf_delta) or fiber (for loss_delta).
-    Raises KeyError on an unknown asset, changing nothing. Margin moves as a consequence —
+    Raises KeyError on an unknown asset and ValueError when a value would go below zero. If it
+    raises, also from the recompute, the model is as it was. Margin moves as a consequence —
     never set.
     """
     if not nf_delta and not loss_delta:
@@ -251,6 +252,7 @@ def inject_degradation(
               for lp in model.list_lightpaths()
               if _has_qot(model, lp.id)}
 
+    undo = dict(model._amplifiers), dict(model._fibers), dict(model._qot_state)
     if nf_delta:
         model.apply_nf_delta(asset_id, nf_delta)
     if loss_delta:
@@ -259,8 +261,12 @@ def inject_degradation(
     # Only what the mutators above invalidated is re-propagated (their span-scoped
     # invalidation); every other stored QoT is unchanged by this asset. Safe under
     # recompute's own contract: the loading is loading_from_model(model).
-    recompute_qot_under_loading(model=model, store=store, loading=loading_from_model(model),
-                                only_missing=True)
+    try:
+        recompute_qot_under_loading(model=model, store=store,
+                                    loading=loading_from_model(model), only_missing=True)
+    except Exception:
+        model._amplifiers, model._fibers, model._qot_state = undo
+        raise
 
     rows: List[DegradationRow] = []
     crossings: List[str] = []

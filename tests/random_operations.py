@@ -296,6 +296,8 @@ class Run:
             self_check.raised.clear()
             self.find("swallowed_self_check:" + e.broken[0].rule.value + ":" + e.after, repr(e))
             raise StopIteration
+        if at is self.m:
+            self.check_still_down(before)
         self.check()
 
     # ------------------------------------------------ after every step
@@ -323,6 +325,16 @@ class Run:
             self.find("validator_clash_disagrees", clash)
         if not clash:
             self.check_audit(inc, rep)
+
+    def check_still_down(self, before):
+        """A lightpath marked failed stays so while something it needs is failed."""
+        m = self.m
+        for i, q in before._qot_state.items():
+            lp, now = m._lightpaths.get(i), m._qot_state.get(i)
+            if q.margin_db == -math.inf and lp == before._lightpaths[i] and (
+                    self_check.dependencies(m, lp.oms_sequence) | m._names_riding(i)
+                    ) & m._failed_assets and (now is None or now.margin_db != -math.inf):
+                self.find("failure_forgotten", i)
 
     def check_harmless_plans(self, m):
         used = {m._ip_links[i].lightpath_id for s in m._services.values()
@@ -867,6 +879,8 @@ def draw(rng, run):
     def degrade():
         if rng.random() < 0.1:
             return ("degrade", asset(), rng.choice([0., 1.]), rng.choice([0., 2.]))
+        if rng.random() < 0.2:
+            return ("degrade", pick(m._fibers), 0., rng.choice([-1., -3.]))
         if rng.random() < 0.5:
             return ("degrade", pick(m._amplifiers), rng.choice([1., 3., 8.]), 0.)
         return ("degrade", pick(m._fibers), 0., rng.choice([1., 3., 8.]))

@@ -50,6 +50,15 @@ class FrozenModelError(RuntimeError):
     obtained via ``branch()`` (``SnapshotStore.current()``) or ``clone()``."""
 
 
+def _shifted(what: str, value_db: float, delta_db: float) -> float:
+    """*value_db* plus *delta_db*, refused below zero. A delta that takes an earlier one back
+    may end a rounding error below it, which counts as zero."""
+    new = value_db + delta_db
+    if not new >= -1e-9:
+        raise ValueError(f"the {what} cannot go below 0 dB: {value_db:g} {delta_db:+g} dB")
+    return max(new, 0.0)
+
+
 class OpticalNetworkModel:
     """Optical state only. Zero knowledge of Router/IPLink/Service.
 
@@ -263,6 +272,8 @@ class OpticalNetworkModel:
         if lp.id in self._lightpaths:
             raise ValueError(f"lightpath {lp.id!r} already exists")
         self.modes.get(lp.mode_id)  # raises KeyError if unknown mode
+        if not lp.oms_sequence:
+            raise ValueError(f"lightpath {lp.id!r} crosses no OMS")
         for oms_id in lp.oms_sequence:
             if oms_id not in self._oms:
                 raise ValueError(f"unknown OMS {oms_id!r}")
@@ -331,6 +342,14 @@ class OpticalNetworkModel:
         if self_check.ENABLED:
             self._self_check("remove_lightpath")
 
+    def _outdate_qot(self, lp_id: str) -> None:
+        """Drop the recorded quality of a lightpath that has to be computed again. The mark
+        of a failed one (a margin of -inf) stays until ``clear_failed``: without it the
+        lightpath would count as "unknown", and carry traffic, until the next recompute."""
+        state = self._qot_state.get(lp_id)
+        if state is not None and state.margin_db != -math.inf:
+            del self._qot_state[lp_id]
+
     def _invalidate_qot_sharing_oms(
         self, oms_sequence: Tuple[str, ...], exclude: Optional[str] = None,
     ) -> None:
@@ -345,7 +364,7 @@ class OpticalNetworkModel:
             if other.id == exclude:
                 continue
             if oms_set.intersection(other.oms_sequence):
-                self._qot_state.pop(other.id, None)
+                self._outdate_qot(other.id)
 
     # ---------------------------------------------------------------- risk
 
@@ -426,27 +445,31 @@ class OpticalNetworkModel:
         # S1-7: the mode's required-GSNR threshold changed, so this lightpath's
         # margin (hence derived capacity) is stale until recompute. Clear it so
         # ip_link_capacity_gbps reports "unknown" rather than a stale value.
-        self._qot_state.pop(lp_id, None)
+        self._outdate_qot(lp_id)
         if self_check.ENABLED:
             self._self_check("set_lightpath_mode")
 
     # ---------------------------------------------------------------- injection mutators
 
     def apply_nf_delta(self, amp_id: str, delta_db: float) -> None:
-        """Add delta_db to an amplifier's NF (branch what-if). Raises KeyError if unknown."""
+        """Add delta_db to an amplifier's NF (branch what-if). Raises KeyError if unknown,
+        ValueError if it would go below zero."""
         self._check_mutable()
         amp = self._amplifiers[amp_id]
-        self._amplifiers[amp_id] = replace(amp, nf_db=amp.nf_db + delta_db)
+        self._amplifiers[amp_id] = replace(amp, nf_db=_shifted(
+            f"noise figure of {amp_id!r}", amp.nf_db, delta_db))
         # S1-7: any lightpath crossing this amp is now stale.
         self._invalidate_qot_on_span_of(amp_id)
         if self_check.ENABLED:
             self._self_check("apply_nf_delta")
 
     def apply_loss_delta(self, fiber_id: str, delta_db: float) -> None:
-        """Add delta_db of lumped loss to a fiber (branch what-if). Raises KeyError if unknown."""
+        """Add delta_db of lumped loss to a fiber (branch what-if). Raises KeyError if
+        unknown, ValueError if it would go below zero."""
         self._check_mutable()
         f = self._fibers[fiber_id]
-        self._fibers[fiber_id] = replace(f, extra_loss_db=f.extra_loss_db + delta_db)
+        self._fibers[fiber_id] = replace(f, extra_loss_db=_shifted(
+            f"extra loss of {fiber_id!r}", f.extra_loss_db, delta_db))
         # S1-7: any lightpath crossing this fiber is now stale (see apply_nf_delta).
         self._invalidate_qot_on_span_of(fiber_id)
         if self_check.ENABLED:
@@ -467,13 +490,10 @@ class OpticalNetworkModel:
         An asset on no OMS falls back to clearing everything."""
         spans = {frozenset((o.src_node_id, o.dst_node_id))
                  for o in self._oms.values() if asset_id in o.elements}
-        if not spans:
-            self._qot_state.clear()
-            return
         for lp in self._lightpaths.values():
-            if any(frozenset((self._oms[o].src_node_id, self._oms[o].dst_node_id)) in spans
+            if not spans or any(frozenset((self._oms[o].src_node_id, self._oms[o].dst_node_id)) in spans
                    for o in lp.oms_sequence):
-                self._qot_state.pop(lp.id, None)
+                self._outdate_qot(lp.id)
 
     def _can_fail(self, name: str) -> bool:
         """Whether *name* is something lightpaths depend on. ``NetworkModel`` adds IP
