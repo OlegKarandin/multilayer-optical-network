@@ -175,10 +175,9 @@ couplings directly. Any change touching modes, lightpaths or grooming needs one.
   doesn't support multigraphs, so solvers collapse to a simple graph and
   re-expand parallel edges. Path enumeration in `solvers.py` is fragile: any
   change there needs property tests and more than one review pass.
-- **Two graph substrates exist:** the flat OMS graph (`solvers.py`) and the
-  layered graph (`multilayer_graph.py`). Wavelength layers are node-split and
-  capped at the first globally free slot. Without the cap, Yen's enumeration on
-  the expanded graph is ~1000× slower. Keep `_RAW_PATH_CAP` in placement.
+- **Two graph substrates exist:** the flat OMS graph (`solvers.py`) and the layered graph (`multilayer_graph.py`).
+  Wavelength layers are node-split, and only patterns of free slots not contained in another get a layer
+  (`maximal_slot_classes`). One layer per slot made the path search ~1000x slower. Keep `_RAW_PATH_CAP`.
 - **`FillPolicy` is an acceptance-time parameter only** (`ACTUAL` vs `FULL`
   reference loading). It is never stored on the model.
 - **Snapshot contract:** `SnapshotStore.get()` returns a frozen, read-only model.
