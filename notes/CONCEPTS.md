@@ -143,13 +143,15 @@ computed, never set.
 **Where:** `QoTState` in `model/qot.py`.
 
 ## Mode (transceiver mode)
-**What it is:** a data rate and the GSNR it requires. Faster modes need a cleaner signal.
+**What it is:** a data rate, the GSNR it requires and a symbol rate. Higher data rates need a cleaner signal.
+Every channel has the same power, so one with a low symbol rate is denser and disturbs its neighbours more.
 **Example:** 11 modes, from `300G@4.8dB` to `800G@15.1dB`, in 50 Gbps steps.
 **Where:** `model/modes.py`, `data/modulation_formats.yaml`.
 
 ## Modelling assumptions
 **What it is:** what the numbers take for granted. Values are the defaults, also used by `german_17`.
-- Signal: GNPy's analytic noise model, no Raman effect. All modes at 87.5 GBd on a 100 GHz grid of 48 channels.
+- Signal: GNPy's analytic noise model, no Raman effect. The packaged modes are all at 87.5 GBd; others may be
+  mixed in. 100 GHz grid of 48 channels.
 - Transmitter: 0 dBm, signal-to-noise ratio 35 dB. (The 40 dB in the equipment block is never used.)
 - ROADM: -20 dBm per channel at its output; 33 dB for adding plus dropping, half charged at each end, nothing for
   passing through.

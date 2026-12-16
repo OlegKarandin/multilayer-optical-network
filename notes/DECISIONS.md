@@ -9,6 +9,9 @@ history: `git ls-tree -r --name-only f2ff8d2^ docs/` lists them, `git show f2ff8
 are gone._
 
 ## Decisions in force
+- 2026-12-16 — Lightpaths with different symbol rates may share a network. Signal quality is probed once per symbol
+  rate, among neighbours of the slowest mode (before, 2026-07-24: with one mode for all). Why: a slow neighbour
+  disturbs more, so ignoring it was too optimistic. Source: user; the worst-case rule is Claude's proposal.
 - 2026-12-16 — A lightpath carries at most one IP link; a second one is refused. Why: each link got the full data
   rate, and with one router per site two links describe nothing that one does not. Two client ports with fixed
   rates would be the realistic extension if a study ever has several routers at a site. Source: user.
@@ -70,8 +73,6 @@ are gone._
 - 2026-07-24 — Transponders at regeneration nodes are assumed unlimited when validating and committing. Why:
   planning spare transponders is a problem of its own. `solve_allocation` can still limit them
   (`spare_inventory`). Source: open-work list of 2026-07-19, section 5.
-- 2026-07-24 — Signal quality is probed with one reference mode, not once per candidate mode. Source:
-  open-work list, section 6.
 - 2026-07-24 — `avoid.risk_groups` matches runtime risk groups only; SRLGs go under `avoid.srlgs`. Source:
   open-work list, section 6.
 - 2026-07-23 — New lightpaths are accepted as if the fibre were fully loaded (`FillPolicy.FULL` is the
