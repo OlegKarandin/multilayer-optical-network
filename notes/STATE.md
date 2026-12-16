@@ -25,15 +25,14 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
 - The local folder still has the old name: close everything in it, then run `rename-simulator-folder.ps1` one level up.
 
 ## Next
-1. Clean codes such as "S4-4" and "Task A6", and references to removed documents, out of the code comments.
-2. Push, let GitHub test the installed package, release 0.3.0 (approved 2026-12-16; needs a temporary bypass of the
+1. Push, let GitHub test the installed package, release 0.3.0 (approved 2026-12-16; needs a temporary bypass of the
    branch protection).
-3. The server stays on v0.2.3 for now: moving means rebuilding the client's saved networks.
+2. The server stays on v0.2.3 for now: moving means rebuilding the client's saved networks.
    To move, the server needs:
    - `offered_load_per_direction` and `reserved_per_direction` instead of the two `..._per_link` functions;
    - the return lines (`two_way_lines`) in its own clash check, `_occupied_slot_error`;
    - `test_inject_failure_tool_unknown_asset_does_not_down_lightpath` to expect an error.
-4. Not scheduled: keeping the routing graph between calls (9% of a repeated call, measured 2026-08-23; a stale graph
+3. Not scheduled: keeping the routing graph between calls (9% of a repeated call, measured 2026-08-23; a stale graph
    would give wrong answers); naming which neighbouring channel caused a margin loss.
 
 ## Waiting for the user

@@ -23,8 +23,8 @@ are gone._
 - 2026-12-16 — The three scripts that compared the path solvers with brute force became a test
   (`tests/model/test_routes_against_brute_force.py`). Why: nothing else checks whether these solvers miss a route.
   Source: user.
-- 2026-12-16 — Codes such as "S4-4" and "Task A6" are cleaned out of the code comments, once the present branches are
-  merged. Why: only the removed documents explained them. Source: user.
+- 2026-12-16 — Code comments hold no codes such as "S4-4" or "Task A6", only the reason in words (cleaned out
+  2026-12-16). Why: only the removed documents explained them. Source: user.
 - 2026-12-16 — The server stays on simulator v0.2.3 for now. Source: user.
 - 2026-12-16 — Write the test that compares the adapter with GNPy run directly (postponed on 2026-08-04). Why: the
   random-operation hunt checks the bookkeeping, not the GNPy numbers. Source: user.
