@@ -49,13 +49,11 @@ class ModeRegistry:
 def load_modulation_formats(yaml_path: Path) -> ModeRegistry:
     raw = yaml.safe_load(Path(yaml_path).read_text(encoding="utf-8"))
     spacing_hz = float(raw["channel_spacing_ghz"]) * 1e9
-    # S2-4: symbol rate is read per-format so future multi-baud formats (1.2T at
-    # 140 Gbaud alongside 400G at 87.5) each carry their own spectral shape. The
-    # file-level symbol_rate_gbaud remains the default for formats that omit it.
+    # Symbol rate is read per format, so that formats with different symbol rates each
+    # carry their own spectral shape. The file-level symbol_rate_gbaud is the default
+    # for formats that omit it.
     default_baud_gbaud = raw.get("symbol_rate_gbaud")
-    # Mirrors the same per-format-override / file-level-default pattern for
-    # roll_off. 0.15 remains the ultimate fallback so files that declare neither
-    # a file-level nor a per-format roll_off behave exactly as before.
+    # The same for roll_off, with 0.15 for files that declare it nowhere.
     default_roll_off = float(raw.get("roll_off", 0.15))
     modes = []
     for f in raw["formats"]:

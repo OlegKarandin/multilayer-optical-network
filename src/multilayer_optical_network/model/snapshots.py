@@ -93,7 +93,7 @@ class SnapshotStore:
     def put(self, model: NetworkModel) -> str:
         """Register an externally-constructed model under a fresh id (stores a
         clone, so later mutation of the argument cannot corrupt the snapshot).
-        Phase 7 uses this to record a commit's intended end-state for reconcile."""
+        commit_plan records a commit's intended end-state this way, for reconcile."""
         self.reap()
         sid = uuid.uuid4().hex
         self._store(sid, model.clone())

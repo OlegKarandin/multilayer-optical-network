@@ -1,5 +1,5 @@
 """Seeded gravity demand generator — the pure statistical core of the
-operating-network builder (see docs/superpowers/specs/2026-07-14-...).
+operating-network builder.
 
 `generate_demands` is a deterministic function of (model, seed, params): no solver,
 no QoT. It emits the frozen `solve_allocation` demand schema
@@ -55,30 +55,27 @@ def generate_demands(
         node_mass: optional per-node mass override; default is OMS-graph degree.
         mass_jitter: fractional half-width of the per-node multiplicative jitter.
         pair_density: optional sparsity knob. If ``None`` (default), every
-            reachable pair is considered (today's full-matrix behavior,
-            unchanged). If set, each pair survives an independent weighted
-            Bernoulli draw whose probability scales with the pair's gravity
-            weight relative to the mean — above-mean pairs are likely (or, past
-            a threshold, certain) to survive, below-mean pairs are the first to
-            drop as pair_density shrinks. `scale`'s "total offered volume"
-            contract is preserved by renormalizing over survivors only.
-        protection_constraints: optional disjointness constraints dict
+            reachable pair is considered (a full matrix). If set, each pair
+            survives an independent weighted Bernoulli draw whose probability
+            scales with the pair's gravity weight relative to the mean —
+            above-mean pairs are likely (or, past a threshold, certain) to
+            survive, below-mean pairs are the first to drop as pair_density shrinks.
+            `scale`'s "total offered volume" contract is preserved by renormalizing over
+        survivors only. protection_constraints: optional disjointness constraints dict
             (`{"basis": ..., "level": ..., "best_effort": ...}`, the same
             shape `solve_allocation`'s per-demand `constraints` reads)
             attached to every PROTECTED demand this call emits. `None`
-            (default) preserves today's behavior: protected demands carry no
-            `"constraints"` key at all, so `_demand_constraints` falls back
-            to `("physical", "link", False)`. Without this, a synthesized
-            operating network can never request srlg/risk_group-basis
-            protection.
+            (default): protected demands carry no `"constraints"` key at all,
+            so `_demand_constraints` falls back to
+            `("physical", "link", False)`.
         aggregate: if ``False`` (default), each pair's offered volume is
-            quantized into `unit_gbps`-sized demand records (today's
-            behavior, for feeding `solve_allocation`). If ``True``, each
+            quantized into `unit_gbps`-sized demand records, for feeding
+            `solve_allocation`. If ``True``, each
             surviving pair emits exactly one record carrying its raw,
             unquantized offered Gbps — an OD-matrix shape with no grooming
             unit involved.
         undirected: if ``False`` (default), both `(u, v)` and `(v, u)` are
-            considered distinct pairs (today's behavior). If ``True``, only
+            considered distinct pairs. If ``True``, only
             the `u < v` direction survives (gravity weight is symmetric, so
             this drops exact duplicates) — for a traffic matrix over
             unordered node pairs.

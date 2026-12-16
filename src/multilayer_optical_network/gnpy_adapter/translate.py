@@ -57,7 +57,7 @@ def reverse_oms_sequence(
     Returns ``None`` when any leg has no paired reverse OMS, so the caller can
     raise a clear error rather than silently reversing the forward element list
     (which would walk the forward fiber's amps and discard the reverse chain's
-    per-direction impairments — S4-2/S4-3).
+    per-direction impairments).
 
     Raises ``ValueError`` when a leg's reverse (dst, src) node pair matches
     MORE THAN ONE OMS (parallel/diverse routes between the same two sites) --
@@ -145,15 +145,15 @@ def build_si_for_loading(
         Transmitter OSNR in dB.
     tx_power_dbm:
         Default power in dBm at which a channel reaches the first ROADM, used when
-        the channel's own ``power_dbm`` is ``None`` (S2-2). The ROADM brings it down
-        to its ``target_pch_out_db``. It can only attenuate: with the former default
-        of -20 dBm, a ROADM set higher than that had no effect.
+        the channel's own ``power_dbm`` is ``None``. The ROADM brings it down to its
+        ``target_pch_out_db``. It can only attenuate, so a ROADM set higher than this
+        power has no effect.
     tx_launch_power_dbm:
         The *transponder launch* power in dBm, distinct from pch. It sets gnpy's
         ``tx_power`` and hence the TX-OSNR noise floor
         (``noise_tx = tx_power / tx_osnr_linear``). Defaults to 0 dBm (1e-3 W),
         the standard coherent-pluggable reference. A separate parameter, so that a
-        weak channel does not get a lower noise floor with it (S2-3).
+        weak channel does not get a lower noise floor with it.
     """
     from gnpy.core.info import create_arbitrary_spectral_information
 
@@ -180,8 +180,8 @@ def build_si_for_loading(
     import numpy as np
 
     frequencies = np.array([ch.center_freq_hz for ch in loading.channels], dtype=float)
-    # S2-2: use the channel's own power when set, else fall back to tx_power_dbm.
-    # None is the "default" sentinel; 0.0 is now a literal 0 dBm launch.
+    # The channel's own power when set, else tx_power_dbm. None is the "default"
+    # sentinel; 0.0 is a literal 0 dBm launch.
     powers_w = np.array(
         [
             _dbm_to_watt(ch.power_dbm if ch.power_dbm is not None else tx_power_dbm)
@@ -192,7 +192,7 @@ def build_si_for_loading(
     # TX launch power (transponder), distinct from pch — sets the TX-OSNR floor.
     tx_power_w = np.full(len(loading.channels), _dbm_to_watt(tx_launch_power_dbm),
                          dtype=float)
-    # S2-4: prefer each channel's own baud/roll-off; fall back to the scalar
+    # Prefer each channel's own baud/roll-off; fall back to the scalar
     # defaults when unset, so mixed-baud loading states get per-carrier shapes.
     baud_rates = np.array(
         [ch.baud_rate_hz if ch.baud_rate_hz is not None else baud_rate

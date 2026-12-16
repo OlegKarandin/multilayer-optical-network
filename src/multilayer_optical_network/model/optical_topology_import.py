@@ -1,5 +1,5 @@
 # src/multilayer_optical_network/model/optical_topology_import.py
-"""Optical-only half of Phase 6a: OpticalNetworkModel <- an abstract node/edge
+"""Optical-only half of the importer: OpticalNetworkModel <- an abstract node/edge
 graph. Zero IP-layer imports, module scope or otherwise — this is the file a
 downstream, IP-free consumer of the optical model depends on. The IP-layer
 build (routers on top) lives in topology_import.py, which imports
@@ -12,15 +12,13 @@ span_lengths_km is absent/inconsistent, then _add_directed_oms TWICE for both
 directions, each emitting a booster + per-span (fiber, amp) + an OMS whose
 elements start at roadm_<src>) onto an already-constructed model instance.
 optical_model_from_abstract_graph builds a bare OpticalNetworkModel with it.
-The synthesis half (synthesize.py, adapter.py) is Stage 3/4 of the inspection
-roadmap.
+Turning the model into a GNPy network is synthesize.py's job.
 
-Importer assumptions (recorded explicitly, from the inspection roadmap):
+Importer assumptions:
 - One ROADM/Transceiver per node; roadm_<id> / trx_<id> naming.
 - Every edge is bidirectional -> two independent directed OMS with independent
-  amp chains (amp_<src>_<dst>_* vs amp_<dst>_<src>_*). The importer builds
-  correct reverse-chain impairments, which the adapter (post-S4-2/A2 fix) now
-  actually propagates into BACKWARD QoT.
+  amp chains (amp_<src>_<dst>_* vs amp_<dst>_<src>_*); BACKWARD QoT uses the
+  reverse one.
 """
 from __future__ import annotations
 
@@ -75,9 +73,8 @@ SSMF_LOSS_COEF_DB_PER_KM = 0.2
 def _edge_spans(edge: Dict[str, Any]) -> List[float]:
     """Resolve an edge's per-span lengths from span_lengths_km, or derive them
     from length_km via split_link_into_spans. If `edge["num_spans"]` is present,
-    it must agree with the resolved span count (S3-add-5 follow-up) — a graph
-    whose num_spans disagrees with the actual span count now fails loudly
-    instead of importing silently."""
+    it must agree with the resolved span count; a graph where it does not is
+    refused."""
     spans = edge.get("span_lengths_km")
     if spans:
         # Addendum-2: span_lengths_km are authoritative when present. If they do
@@ -178,10 +175,9 @@ def _add_directed_oms(
     for i, span_km in enumerate(spans):
         fid = f"fiber_{src}_{dst}_{i}"
         aid = f"amp_{src}_{dst}_{i}"
-        # Fiber.a_end/z_end now match the fiber's real predecessor/successor in
-        # the elements chain (S3-add-4 follow-up): span 0's predecessor is the
-        # booster (elements = [roadm_src, booster, fiber_0, amp_0, ...]), not the
-        # ROADM directly — the ROADM has the booster between it and fiber_0.
+        # Fiber.a_end/z_end are the fiber's neighbours in the elements chain. Span 0
+        # starts at the booster (elements = [roadm_src, booster, fiber_0, amp_0, ...]),
+        # not at the ROADM.
         n.add_fiber(Fiber(id=fid, a_end=booster_id if i == 0 else f"amp_{src}_{dst}_{i-1}",
                           z_end=aid, length_km=float(span_km), type_variety=fiber_type))
         nf_i = float(nfs[i]) if i < len(nfs) else DEFAULT_AMP_NF_DB

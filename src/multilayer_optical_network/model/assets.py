@@ -42,8 +42,8 @@ class Amplifier:
 class ROADM:
     id: str
     target_pch_out_db: float = -20.0
-    # S3-2 follow-up: per-instance add/drop OSNR penalty. Default matches the
-    # historical ROADM_ADD_DROP_OSNR module constant in synthesize.py.
+    # Add/drop OSNR penalty of this ROADM. Keep the default equal to
+    # synthesize.ROADM_ADD_DROP_OSNR.
     add_drop_osnr_db: float = 33.0
 
 
@@ -60,9 +60,7 @@ class TransceiverMode:
     required_gsnr_db: float
     symbol_rate_baud: float
     channel_spacing_hz: float
-    # S2-4 follow-up: probe spectral shape (Nyquist roll-off), sourced per mode
-    # instead of the adapter's historical hardcoded 0.15 scalar. Default matches
-    # that historical constant so every existing construction is unaffected.
+    # Nyquist roll-off of the signal's spectrum.
     roll_off: float = 0.15
 
     @property
@@ -101,10 +99,9 @@ class RiskGroup:
     metadata: Mapping[str, object] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        # S1-1: frozen=True only blocks rebinding the attribute, not mutating a
-        # dict stored in it. Wrap a *copy* of the incoming mapping in a read-only
-        # MappingProxyType so the frozen risk group is genuinely immutable and the
-        # caller's original dict is not a live backdoor.
+        # frozen=True only blocks rebinding the attribute, not mutating a dict stored
+        # in it. Wrap a *copy* of the incoming mapping in a read-only MappingProxyType
+        # so the risk group is immutable and the caller's dict is not a way in.
         object.__setattr__(
             self, "metadata", MappingProxyType(dict(self.metadata))
         )

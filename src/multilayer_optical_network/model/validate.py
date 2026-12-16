@@ -3,7 +3,7 @@ at EVERY intermediate state. No physics here: the validator recomputes QoT via
 the adapter and reads simulate_ip_routing / ip_link_capacity_gbps, which already
 encode the margin-feasibility gate. Margin is never set (it is an output).
 
-Decision 4 (plan doc): the violation *type* is for triage; the *detail* carries
+The violation *type* is for triage; the *detail* carries
 enough locally-cheap context (retune candidates, feasible downshift modes,
 overflow, shared assets) for the agent to choose a feasible reoptimization
 without re-running a solver just to learn what kind of failure it faces.
@@ -36,10 +36,9 @@ class ViolationType(str, Enum):
     DISJOINTNESS_COLLAPSE = "disjointness_collapse"
     PROTECTION_NOT_VIABLE = "protection_not_viable"          # disjoint but unusable failover
     PROTECTION_OVERSUBSCRIBED = "protection_oversubscribed"  # reserved 1:1 capacity double-booked
-    # Not a validate_plan finding -- raised by objective.verify_and_reseed's
-    # post-commit exact-vs-composed audit (Task A6). Kept in this same enum
-    # (rather than a parallel one) because it flows through the identical
-    # typed-violation/views.py machinery as every validate_plan finding.
+    # Not from validate_plan: objective.verify_and_reseed raises it when an estimated
+    # GSNR turns out to be off by more than the bound. In this enum because it goes
+    # through the same typed-violation/views.py machinery.
     COMPOSITION_ERROR = "composition_error"      # |composed - exact| GSNR > COMPOSITION_ERROR_BOUND_DB
     INVALID_PLAN = "invalid_plan"                # malformed / bad-reference / dup-id op
 
@@ -47,7 +46,7 @@ class ViolationType(str, Enum):
 @dataclass(frozen=True)
 class Violation:
     """A single typed finding from validate_plan. `detail`'s keys are
-    type-specific remediation context (Decision 4, module docstring) -- e.g.
+    type-specific remediation context (module docstring) -- e.g.
     IP_LINK_OVERLOAD's "offload_gbps" (offered_gbps - capacity_gbps) and
     PROTECTION_OVERSUBSCRIBED's "overflow_gbps" (working + reserved -
     capacity) are computed differently and are NOT interchangeable across
@@ -124,13 +123,8 @@ def _no_worse(kind: ViolationType, new: dict, old: dict) -> bool:
 def _mode_infeasible_detail(model: NetworkModel, lp) -> Optional[dict]:
     """The MODE_INFEASIBLE detail dict for one lightpath, or None if its
     recorded QoT is feasible (or there is none recorded at all). Shared by
-    `_mode_infeasible_findings` below (validate_plan's per-state sweep over
-    every lightpath) and `objective.verify_and_reseed` (Task A6's post-commit
-    exact-reseed pass, which can itself re-seed a lightpath into this same
-    negative-margin state -- see model/objective.py) so the margin_db/
-    deficit_db/feasible_downshift_modes formulas can never drift between the
-    two call sites -- same shared-helper discipline as
-    gnpy_adapter/composition.py's oms_fingerprint/_oms_fingerprint_parts."""
+    `_mode_infeasible_findings` below and `objective.verify_and_reseed`, so that the
+    margin_db/deficit_db/feasible_downshift_modes formulas cannot drift apart."""
     try:
         st = model.get_qot_state(lp.id)
     except LookupError:
@@ -252,8 +246,8 @@ def _disjointness_findings(model: NetworkModel, basis: str, level: str) -> List[
         b = service_oms_sequence(model, svc.protection_path)
         # Thread the service's TRUE optical endpoints through explicitly rather
         # than letting check_disjointness infer each path's endpoints
-        # positionally from its own oms_sequence[0]/[-1] -- same mechanism/fix
-        # as multilayer_disjoint.disjoint_pairs' `endpoints` kwarg. Working and
+        # positionally from its own oms_sequence[0]/[-1], as for
+        # multilayer_disjoint.disjoint_pairs' `endpoints`. Working and
         # protection share the same demand, hence the same true endpoints; the
         # router->optical-node resolution mirrors route_service.py's src/dst.
         endpoints = (model.get_router(svc.src_router).site,
@@ -326,12 +320,9 @@ def _protection_oversubscription_findings(model: NetworkModel) -> List[_Finding]
             continue                                 # unknown capacity: not assessable here
         if cap <= 0:
             continue                                 # down: PROTECTION_NOT_VIABLE's case
-        # Gate on a GENUINE reservation: with reserved == 0, `committed > cap`
-        # collapses to `working > cap`, a plain capacity overload that
-        # IP_LINK_OVERLOAD already reports (via simulate_ip_routing's congestion
-        # check). Without this gate this violation double-reports that overload
-        # under the wrong type, implying a protection reservation that doesn't
-        # exist (audit finding: PROTECTION_OVERSUBSCRIBED firing with reserved=0).
+        # Only with a GENUINE reservation: with reserved == 0, `committed > cap` is a
+        # plain capacity overload, which IP_LINK_OVERLOAD already reports (via
+        # simulate_ip_routing's congestion check).
         for router in (link.a_router, link.z_router):
             direction = (link.id, router)
             committed = working[direction] + reserved[direction]
@@ -403,8 +394,8 @@ def validate_plan(
     non-final state but absent at the final state is tagged transient (the
     make-before-break window). Ground truth (`model`) is never mutated.
 
-    `baseline="absolute"` (default): every violation counts against the plan,
-    exactly as before. `baseline="standing"`: findings already present in the
+    `baseline="absolute"` (default): every violation counts against the plan.
+    `baseline="standing"`: findings already present in the
     UNTOUCHED clone (a pre-existing dark protection leg, already-dropped
     traffic, etc.) are moved to `pre_existing` instead of `violations`, so a
     plan is judged only on what it makes worse -- never on damage that
@@ -445,12 +436,9 @@ def validate_plan(
         # Spectrum first: a clashed state has two carriers on one frequency, so
         # QoT is undefined (you cannot light both). Report the clash + its
         # retune/reroute discriminator and skip the QoT-dependent checks rather
-        # than drive GNPy with a degenerate overlapping-carrier loading. This
-        # short-circuit is physically correct; it is NOT the bug. The bug (fixed
-        # below) is treating a state whose QoT/IP checks were skipped as if it
-        # had confirmed those finding types clear -- return which types were
-        # actually evaluated so the caller can tell "confirmed clear" apart from
-        # "undetermined."
+        # than drive GNPy with a degenerate overlapping-carrier loading. Also return
+        # which finding types were evaluated, so the caller can tell "confirmed clear"
+        # from "not checked".
         clashes = _spectrum_clash_findings(m)
         if not untouched and not all(predates(*clash) for clash in clashes):
             return clashes, _CHECKED_CLASH_ONLY

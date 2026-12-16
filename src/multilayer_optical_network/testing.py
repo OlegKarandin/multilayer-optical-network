@@ -1,17 +1,13 @@
-"""Shared synthesizable topology helpers for the Phase 7 tests.
+"""Shared synthesizable topology helpers for tests, here and in the tool server.
 
-Phase 7 was written before correctness batches C1-C6 landed. Those batches made
-GNPy synthesis strict in three ways the plan's toy fixtures (a bare amp+fiber OMS)
-no longer satisfy:
-  * S3-11: every OMS endpoint must resolve to a registered ``roadm_<node>`` with a
-    launch transceiver — a ROADM-less endpoint raises.
-  * S4-2/S4-3: gated (worse-direction) QoT needs a *paired reverse OMS*
-    ``(dst,src)`` for every forward ``(src,dst)`` leg, or backward propagation
-    raises.
-So any Phase 7 test whose `validate_plan`/recompute path runs real GNPy must build
-a bidirectional, ROADM-terminated span. `add_bidir_span` centralizes that; the
-forward OMS id is the caller-supplied `oms_id` so the plan's `"omsAB"`-style
-references stay intact.
+GNPy synthesis is strict about two things that a bare amp+fiber OMS does not satisfy:
+  * every OMS endpoint must resolve to a registered ``roadm_<node>`` with a launch
+    transceiver — a ROADM-less endpoint raises.
+  * gated (worse-direction) QoT needs a *paired reverse OMS* ``(dst,src)`` for every
+    forward ``(src,dst)`` leg, or backward propagation raises.
+So any test whose `validate_plan`/recompute path runs real GNPy must build a
+bidirectional, ROADM-terminated span, which is what `add_bidir_span` does. The forward
+OMS gets the caller's `oms_id`, so a test can refer to it by name.
 """
 from __future__ import annotations
 
@@ -84,27 +80,15 @@ def add_bidir_span(m: NetworkModel, src: str, dst: str, oms_id: str) -> str:
 
 
 # --------------------------------------------------------------------------
-# Fixtures promoted from tests/gnpy_adapter/{test_compute_qot,
-# test_recompute_under_loading,test_per_path_comb}.py and tests/test_state_file.py.
-#
-# These were originally private helpers cross-imported between test files (a
-# simulator-side test file importing from another simulator-side test file, or
-# from a server-side test file). That cross-import is fine only as long as
-# every importer stays inside this one repo; a later phase splits this repo
-# into a "simulator" library repo and a separate "MCP server" repo, carrying
-# forward only tests/test_server*.py, tests/e2e/, tests/conftest.py, and
-# tests/__init__.py. Anything a test_server*.py file needs must therefore come
-# from shipped package code (here), not from another tests/*.py module that
-# won't exist on the other side of the split. The originating test files still
-# import these same names from here — this module is the single canonical
-# copy, not a fork.
+# Network fixtures. They live in the package, not in tests/, because the tool server
+# (a separate repository) uses them in its own tests.
 # --------------------------------------------------------------------------
 
 
 def _toy_model(roll_off: float = 0.15) -> NetworkModel:
     """Symmetric two-span A<->Z toy topology (see
     tests/gnpy_adapter/test_compute_qot.py's ground-truth header for the pinned
-    GSNR). Both directions terminate at a ROADM (S3-11 Option B) with their own
+    GSNR). Both directions terminate at a ROADM with their own
     physically separate reverse OMS, so backward QoT walks its own amp chain
     rather than a reversed copy of the forward element list."""
     reg = ModeRegistry([

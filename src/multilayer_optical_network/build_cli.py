@@ -113,32 +113,20 @@ def main() -> None:
         model.design_margin_db = args.design_margin_db
 
     store = QoTResultStore()
-    # All three caches are content-addressed and shared across the WHOLE
-    # convergence loop: build_operating_network re-packs from the pristine
-    # model up to max_iters times, so the same (path, direction, mode) is
-    # probed again and again with identical physics. The harvest cache
-    # additionally collapses FillPolicy.FULL's per-probe-slot compute_qot
-    # calls into one propagation per path -- without it that branch
-    # (allocation.make_adapter_evaluator) is dead code and every candidate
-    # lambda re-propagates.
+    # All three caches are keyed by physical content and shared by the whole
+    # convergence loop: build_operating_network packs again from the pristine model,
+    # up to max_iters times, so the same (path, direction, mode) is probed again and
+    # again. With FillPolicy.FULL the harvest cache turns one propagation per
+    # wavelength into one per path.
     #
-    # increment_cache turns composition ON for this, the one real production
-    # caller (tests/model/test_propagation_budget.py's own trail note --
-    # 69 -> 19 propagations on the frozen 22-demand german_17 fixture --
-    # measured this mechanism but deliberately left production dormant until
-    # the safety precondition held). That precondition is now satisfied:
-    # 05489b1/cec9668 default model.design_margin_db to 0.5 dB, comfortably
-    # above composition.COMPOSITION_ERROR_BOUND_DB (0.23 dB, the measured max
-    # signed composition error), so a composed selection can never be
-    # optimistic enough to accept a genuinely-infeasible mode. e868120's
-    # verify_and_reseed pass re-propagates every composed run exactly on
-    # accept regardless, surfacing any composed/exact disagreement past the
-    # bound as a typed Violation on AllocationResult.violations rather than
-    # trusting the composed number silently -- so this cache changes how many
-    # propagations the build performs, never what the packaged state ends up
-    # containing. One instance for the whole run, same lifetime as `store` and
-    # the other two caches: an OMS calibrated while placing an early demand is
-    # exactly what a later demand sharing that OMS should reuse.
+    # increment_cache lets candidate routes be compared by an estimated (composed)
+    # signal quality instead of a propagation: 69 -> 19 propagations for the 22 demands
+    # of tests/model/test_propagation_budget.py on german_17. Two things make that safe:
+    # the default design margin (0.5 dB) is above the largest measured error of the
+    # estimate (composition.COMPOSITION_ERROR_BOUND_DB, 0.23 dB), and
+    # verify_and_reseed propagates every accepted estimate exactly and reports an error
+    # beyond the bound, or a lightpath that turns out to be down, in
+    # AllocationResult.violations.
     qot = make_adapter_evaluator(model, store, cache=QoTCache(),
                                  harvest_cache=HarvestCache(),
                                  increment_cache=IncrementCache())

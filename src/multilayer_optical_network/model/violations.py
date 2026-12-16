@@ -8,16 +8,12 @@ _disjointness_findings, _protection_viability_findings,
 _protection_oversubscription_findings, and the INVALID_PLAN construction site
 in validate_plan itself).
 
-This module ONLY changes what MCP tool functions in server.py are annotated
-to RETURN (`-> ValidationReportModel` / `-> CommitResultModel` instead of
-bare `-> dict`), so FastMCP publishes a real outputSchema. Every tool
-function's body keeps building and returning a plain Python dict --
-FastMCP's Tool.run()/convert_result() validates that dict against the
-annotated model only on the real MCP-protocol-serving path. Every test in
-this repo calls `.fn(**kwargs)` directly (bypassing that conversion step),
-so views.py's hand-built dict shape is what tests actually see and must
-keep matching these models field-for-field (see tests/model/test_views.py's
-cross-validation regression test).
+The tool server (a separate repository) annotates its tools to return
+`ValidationReportModel` / `CommitResultModel`, so that FastMCP publishes a real
+outputSchema. The tools themselves return the plain dicts views.py builds, and
+FastMCP validates those only when it serves a real client. A mismatch would
+therefore show up late; tests/model/test_views.py checks that the dicts match
+these models field-for-field.
 """
 from __future__ import annotations
 
@@ -64,13 +60,8 @@ class ModeInfeasibleViolation(_ViolationBase):
     margin_db: SafeFloat
     gsnr_db: SafeFloat
     required_gsnr_db: SafeFloat
-    # Required (no default): both real producers of a MODE_INFEASIBLE finding
-    # -- validate.py's _mode_infeasible_findings and objective.verify_and_
-    # reseed's final-review-fix watchdog (model/objective.py) -- always set
-    # this explicitly from model.design_margin_db via the shared
-    # _mode_infeasible_detail helper, so every hand-built test fixture must
-    # supply it too (see tests/model/test_views.py's cross-validation cases
-    # and tests/model/test_violations.py's direct constructions).
+    # Required (no default): _mode_infeasible_detail, which builds every
+    # MODE_INFEASIBLE finding, always sets it from model.design_margin_db.
     design_margin_db: SafeFloat
     deficit_db: SafeFloat
     feasible_downshift_modes: list[str]
@@ -135,14 +126,11 @@ class ProtectionOversubscribedViolation(_ViolationBase):
 
 
 class CompositionErrorViolation(_ViolationBase):
-    """Fields match objective.verify_and_reseed's detail dict -- the exact-vs-
-    composed audit run once per composed new lightpath run in an ACCEPTED
-    allocation._pack placement (Task A6), not a validate_plan finding.
-    `error_db` follows Task A4's signed convention: composed - exact,
-    positive means composition was optimistic. `bound_db` is
-    `gnpy_adapter.composition.COMPOSITION_ERROR_BOUND_DB` AT THE TIME OF THE
-    CHECK (a test may monkeypatch it, so this is not always the module's
-    current value)."""
+    """Fields match objective.verify_and_reseed's detail dict: the exact check of an
+    accepted placement's estimated lightpaths, not a validate_plan finding.
+    `error_db` is composed - exact, positive when the estimate was optimistic.
+    `bound_db` is `gnpy_adapter.composition.COMPOSITION_ERROR_BOUND_DB` at the time of
+    the check."""
     type: Literal["composition_error"] = "composition_error"
     composed_gsnr_db: SafeFloat
     exact_gsnr_db: SafeFloat

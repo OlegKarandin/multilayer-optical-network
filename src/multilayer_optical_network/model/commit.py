@@ -200,8 +200,8 @@ def commit_plan(
     # twin of the recompute validate_plan runs on its discarded clone, and of
     # scenario.settle. Best-effort: a recompute failure must not un-report a
     # successful actuation (live state is already mutated and the intended
-    # snapshot recorded), so swallow it and leave QoT unseeded — today's behavior
-    # — rather than raise out of a committed plan (CLAUDE.md: typed, never raises).
+    # snapshot recorded), so swallow it and leave QoT unseeded rather than raise out
+    # of a committed plan (CLAUDE.md: typed, never raises).
     try:
         recompute(current, store_results)
     except Exception:

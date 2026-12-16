@@ -10,12 +10,8 @@ from ..model.optical_network import OpticalNetworkModel
 from .bands import AMP_BAND, SI_BAND, TRANSCEIVER_BAND
 
 ROADM_TARGET_PCH_OUT_DB = -20.0
-# S3-2 follow-up: ROADM.add_drop_osnr_db is now per-instance (see model/assets.py)
-# and threaded through synthesis below the same way S3-5 did for
-# target_pch_out_db. This constant remains only as the equipment-library-level
-# default (required by gnpy's Roadm equipment entry), matching ROADM's own
-# dataclass default so a ROADM that doesn't override it behaves identically to
-# before.
+# Equipment-library default, which gnpy's Roadm equipment entry requires. Each ROADM's
+# own add_drop_osnr_db overrides it; keep this equal to that field's default.
 ROADM_ADD_DROP_OSNR = 33.0
 # Transponder launch power (dBm) — the TX-OSNR noise-floor reference. Distinct
 # from the design reference channel power (pch) and the ROADM target_pch_out.
@@ -31,14 +27,14 @@ TX_LAUNCH_POWER_DBM = 0.0
 # equipment-block figure (see composition.py's re-export docstring).
 SI_TX_OSNR_DB = 40
 
-# S3-8: single EDFA gain/power envelope shared by EVERY synthesized advanced_model
+# A single EDFA gain/power envelope shared by EVERY synthesized advanced_model
 # amplifier. Per-amp state (NF via nf_fit_coeff, tilt) varies; the envelope does
 # not. This assumes a homogeneous C-band EDFA line — adequate for the toy and
 # reference topologies, whose amps all operate well inside 0..25 dB gain and below
-# 23 dBm output. Documented (not derived from the model's amps) on purpose: this
-# is an O3 hygiene batch, and deriving per-amp gain_flatmax/p_max would move GSNR
-# (propagation clamps effective_gain to p_max - pin_db), while no reference amp
-# comes near the envelope today. A topology whose amps exceed 0..25 dB / 23 dBm
+# 23 dBm output. Not derived from the model's amps on purpose: per-amp
+# gain_flatmax/p_max would move GSNR (propagation clamps effective_gain to
+# p_max - pin_db), while no reference amp comes near the envelope. A topology
+# whose amps exceed 0..25 dB / 23 dBm
 # would need per-amp envelopes derived here instead.
 _EDFA_GAIN_FLATMAX_DB = 25
 _EDFA_GAIN_MIN_DB = 0
@@ -74,19 +70,13 @@ def _physical_fingerprint(model: OpticalNetworkModel) -> tuple:
     return (fiber_types, amps, roadms, transceivers, fibers, oms)
 
 
-# Module-level, single-threaded cache of the synthesized GNPy network, keyed by
-# the model's PHYSICAL FINGERPRINT (a hashable tuple), not by OpticalNetworkModel object
-# identity. validate_plan/commit_plan/branch exploration all clone the model
-# before mutating -- a plan that only touches lightpaths/services/QoT (the
-# common case: provision/teardown/set_modulation_format/reroute) leaves the
-# clone's physical fingerprint byte-identical to its parent's, so keying by
-# fingerprint lets the clone reuse the parent's already-built network instead of
-# re-synthesizing from scratch (rebuilding is the dominant cost of a real GNPy
-# call -- see docs/... investigation into validate_plan's per-call cost).
-# Object-identity keying (the original design) missed exactly this case: every
-# clone was a guaranteed cache miss regardless of fingerprint match. Bounded
-# LRU (not weak-keyed) since a fingerprint, unlike a model object, isn't
-# reclaimed by a dropped clone going out of scope. Not guarded for concurrent
+# Module-level cache of the synthesized GNPy network, keyed by the model's PHYSICAL
+# FINGERPRINT (a hashable tuple), not by object identity. validate_plan, commit_plan and
+# branch exploration all clone the model before mutating, and a plan that only touches
+# lightpaths, services or QoT leaves the clone's fingerprint equal to its parent's, so
+# the clone reuses the network already built. Building it is the dominant cost of a real
+# GNPy call. Bounded LRU (not weak-keyed), since a fingerprint, unlike a model object,
+# isn't reclaimed when a dropped clone goes out of scope. Not guarded for concurrent
 # access; the server is single-threaded.
 _CacheEntry = namedtuple("_CacheEntry", "equipment network design_gains")
 _NETWORK_CACHE_MAX = 32
@@ -108,13 +98,10 @@ def _network_cache_put(fingerprint: tuple, entry: _CacheEntry) -> None:
 
 
 def clear_network_cache() -> None:
-    """Reset the module-level GNPy-network cache. Fingerprint-keying (not
-    object-identity) means two unrelated tests/callers whose models happen to
-    fingerprint identically (e.g. two calls to the same toy-topology builder)
-    now share a cache entry across that boundary -- call this when a test's
-    own point is "observe a definitely-fresh synthesis" (counting temp dirs,
-    counting synthesis calls), since production code has no such requirement
-    and must never need this for correctness."""
+    """Reset the module-level GNPy-network cache. Two unrelated callers whose models have
+    the same physical layer share a cache entry, so a test that must see a fresh
+    synthesis (counting temp dirs or synthesis calls) calls this first. Production code
+    never needs it for correctness."""
     _NETWORK_CACHE.clear()
 
 
@@ -150,14 +137,12 @@ def _adv_config_path(nf: float, tmpdir: Path) -> str:
     from gnpy.core.parameters import DEFAULT_EDFA_CONFIG
 
     cfg = {
-        # S3-3: a flat (degree-0) polynomial — NF is constant across gain, not
-        # gain-dependent as on a real EDFA. Required shape for CLAUDE.md's
-        # advanced_model requirement (nf_fit_coeff must exist so
-        # inject_degradation's NF delta actually takes effect — see the
-        # gnpy-nf-injection-advanced-model memory), but a simplification versus
-        # a real per-amp gain-dependent NF curve.
+        # A flat (degree-0) polynomial: NF is constant across gain, a simplification
+        # versus a real EDFA, whose NF depends on gain. nf_fit_coeff must exist for
+        # inject_degradation's NF delta to take effect (CLAUDE.md, advanced amplifier
+        # model).
         "nf_fit_coeff": [0.0, 0.0, 0.0, float(nf)],
-        # S3-10: the amp NF-fit band is one guard band wider than the SI channel
+        # The amp NF-fit band is one guard band wider than the SI channel
         # band on each edge (see bands.py). Derived, not a bare literal.
         "f_min": AMP_BAND.f_min_hz,
         "f_max": AMP_BAND.f_max_hz,
@@ -187,7 +172,7 @@ def model_to_gnpy_equipment(model: OpticalNetworkModel,
         {
             "type_variety": nf_type_variety(nf),
             "type_def": "advanced_model",
-            # S3-8: one shared envelope for all amps (see the constants above).
+            # One shared envelope for all amps (see the constants above).
             "gain_flatmax": _EDFA_GAIN_FLATMAX_DB,
             "gain_min": _EDFA_GAIN_MIN_DB,
             "p_max": _EDFA_P_MAX_DBM,
@@ -197,11 +182,11 @@ def model_to_gnpy_equipment(model: OpticalNetworkModel,
         }
         for nf in nfs
     ]
-    # S3-1: one equipment Fiber entry per registered FiberType, carrying the
-    # model's dispersion/effective_area/pmd. A second variety (LEAF, NZDSF) would
-    # otherwise raise KeyError in network_from_json, and even a custom-parameter
-    # SSMF silently ran on library defaults. Fall back to SSMF when the model
-    # registered no fiber types at all (bare hand-built test models).
+    # One equipment Fiber entry per registered FiberType, carrying the model's
+    # dispersion/effective_area/pmd: network_from_json raises KeyError on a variety
+    # without an entry, and a custom-parameter SSMF would silently run on library
+    # defaults. Fall back to SSMF when the model registered no fiber types at all
+    # (bare hand-built test models).
     fiber_types = list(model.list_fiber_types())
     if not fiber_types:
         from ..model.assets import FiberType
@@ -236,17 +221,15 @@ def model_to_gnpy_topology(model: OpticalNetworkModel) -> Dict[str, Any]:
     """Build the GNPy {elements, connections} dict from the model."""
     elements: List[Dict[str, Any]] = []
     for r in model._roadms.values():
-        # S3-5: emit the per-instance target_pch_out_db so a ROADM configured with
-        # a non-default per-channel output power is honoured instead of silently
-        # overridden by the global equipment Roadm entry. S3-2 follow-up: same
-        # treatment for add_drop_osnr.
+        # Per-instance values, so that a ROADM with a non-default per-channel output
+        # power or add/drop OSNR is not silently overridden by the global equipment
+        # Roadm entry.
         elements.append({"uid": r.id, "type": "Roadm",
                          "params": {"target_pch_out_db": r.target_pch_out_db,
                                     "add_drop_osnr": r.add_drop_osnr_db}})
     for t in model._transceivers.values():
         elements.append({"uid": t.id, "type": "Transceiver"})
     for a in model._amplifiers.values():
-        # S3-6: pass the per-amp tilt through instead of hardcoding 0.
         elements.append({"uid": a.id, "type": "Edfa",
                          "type_variety": nf_type_variety(a.nf_db),
                          "operational": {"gain_target": a.gain_db,
@@ -269,9 +252,9 @@ def model_to_gnpy_topology(model: OpticalNetworkModel) -> Dict[str, Any]:
     def _resolve_endpoint(node_id: str) -> str:
         """Return the GNPy UID for an OMS endpoint (src or dst).
 
-        S3-11: an endpoint must be either a ``roadm_<node_id>`` ROADM or an
+        An endpoint must be either a ``roadm_<node_id>`` ROADM or an
         explicitly registered transceiver. Anything else — a mistyped ROADM
-        site — is a modelling error and raises (S3-4), rather than being
+        site — is a modelling error and raises, rather than being
         silently demoted to a penalty-free synthetic Transceiver that would drop
         the site's add/drop OSNR. A transceiver hanging off the line with no
         ROADM is not a real optical terminal.
@@ -366,7 +349,7 @@ def gnpy_design_network(network, equipment) -> None:
     si = equipment['SI']['default']
     nb_ch = automatic_nch(si.f_min, si.f_max, si.spacing)
     # power = design reference channel power (pch); tx_power = transponder launch
-    # power that feeds the TX-OSNR noise floor. Kept distinct (S3-9) even though
+    # power that feeds the TX-OSNR noise floor. Kept distinct even though
     # both default to 0 dBm, so the design ref and per-direction propagation agree.
     ref_ch = PathRequest(
         request_id='reference', power=dbm2watt(si.power_dbm),

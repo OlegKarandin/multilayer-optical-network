@@ -1,17 +1,13 @@
 """Frequency-band value object and the three nested bands the synthesizer uses.
 
-S3-10: the GNPy synthesis config carries three distinct frequency ranges that
-must sit in a strict superset chain::
+The GNPy synthesis config carries three distinct frequency ranges that must sit in
+a strict superset chain::
 
     amplifier NF-fit band  ⊇  SI (channel) band  ⊇  transceiver tuning band
 
-Previously these were three pairs of hand-typed ``f_min``/``f_max`` literals
-scattered across ``synthesize.py`` (and a fourth copy of the SI upper edge in
-``adapter.py``). Nothing tied them together, so an edit to one could silently
-break the ⊇ relationship the physics assumes. This module encodes the chain
-explicitly: the SI band is the single canonical literal, and the amp/transceiver
-bands are *derived* from it by named guard margins, with the ⊇ invariant checked
-at import time.
+The SI band is the single literal; the amp and transceiver bands are *derived* from
+it by named guard margins, so an edit to one cannot silently break the chain, which
+is also checked at import time.
 
 The SI band is canonical (not derived) on purpose: its edges feed
 ``automatic_nch(f_min, f_max, spacing)``, so a sub-GHz float drift there could
@@ -59,12 +55,9 @@ class Band:
 # model/spectrum.py): SI_BAND tiles exactly 48 channels with zero slack, so the
 # top channel's center sits flush with SI_BAND.f_max and its occupied band
 # (center +- spacing/2) needs the full 50 GHz to clear GNPy's INCLUSIVE
-# is_in_band check (gnpy/core/info.py:396-399: >=/<=, not >/<). The previous
-# 25 GHz value silently demuxed the top channel out of every Edfa's NF-fit
-# range on every path, in both directions (docs/2026-07-19-open-todos.md §6).
-# tests/gnpy_adapter/test_bands.py pins this relationship so a future grid- or
-# guard-value change that breaks it fails loudly instead of reintroducing the
-# drop silently.
+# is_in_band check (gnpy/core/info.py:396-399: >=/<=, not >/<). With a smaller
+# guard (25 GHz, say) GNPy drops the top channel in every Edfa without an error;
+# tests/gnpy_adapter/test_bands.py checks the relationship.
 _AMP_GUARD_HZ = 50e9
 # The transceiver tuning band is inset from the SI band at the low edge (extra
 # roll-off headroom); its top edge is flush with the SI band's top edge.

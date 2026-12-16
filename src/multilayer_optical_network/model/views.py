@@ -167,8 +167,8 @@ def _demand_placement(p) -> dict:
 
 
 def placement_result_dict(res) -> Dict[str, Any]:
-    """Serializer for solve_rsa results. solve_allocation now uses
-    allocation_result_dict, not this."""
+    """Serializer for solve_rsa results; allocation_result_dict serves
+    solve_allocation."""
     return {
         "status": res.status.value,
         "placements": [_demand_placement(p) for p in res.placements],
@@ -178,12 +178,10 @@ def placement_result_dict(res) -> Dict[str, Any]:
 
 def _new_lp_run(r) -> dict:
     """Serialize a NewLightpathRun (shared shape with restoration_result_dict).
-    `gsnr_estimated` (Task A6) answers spec 8.2's open question: whether
-    `gsnr_db` came from composition (optimistic by up to
-    `composition.COMPOSITION_ERROR_BOUND_DB`, not yet exact-verified) rather
-    than a real propagation -- read-only call sites like route_service never
-    reach `objective.verify_and_reseed`'s post-commit correction, so this flag
-    is the only way an agent reading the result can tell the two apart."""
+    `gsnr_estimated` says that `gsnr_db` was composed (too high by up to
+    `composition.COMPOSITION_ERROR_BOUND_DB`) rather than propagated. route_service only
+    reads and never verifies its candidates, so this flag is the only way to tell the
+    two apart in its result."""
     return {"oms_sequence": list(r.oms_sequence), "lam": r.lam,
             "mode_id": r.mode_id, "gsnr_db": r.gsnr_db,
             "bitrate_gbps": r.bitrate_gbps, "gsnr_estimated": r.gsnr_estimated}
@@ -206,11 +204,9 @@ def _allocation_placement(p) -> dict:
 def allocation_result_dict(res) -> Dict[str, Any]:
     """Serializer for solve_allocation's Placement-based AllocationResult (distinct
     from placement_result_dict, which serves solve_rsa's slot-based shape).
-    `violations` (Task A6) surfaces allocation._pack's post-accept exact-verify
-    watchdog findings (ViolationType.COMPOSITION_ERROR) -- typed, not silently
-    dropped, per CLAUDE.md's "all tool results are structured" rule; usually
-    empty (the watchdog only fires when a composed GSNR's measured error
-    exceeds COMPOSITION_ERROR_BOUND_DB)."""
+    `violations` are what the exact check of the accepted placements found
+    (COMPOSITION_ERROR, MODE_INFEASIBLE; see objective.verify_and_reseed); usually
+    empty."""
     return {
         "status": res.status.value,
         "placements": [_allocation_placement(p) for p in res.placements],
@@ -395,9 +391,8 @@ def validation_report_dict(report) -> Dict[str, Any]:
     list. Each violation dict is FLAT -- type/state_index/asset_id/transient
     plus that violation type's own fields promoted to the top level, no
     nested "detail" -- matching violations.py's discriminated-union Pydantic
-    models field-for-field (see tests/model/test_views.py's cross-validation
-    regression test, which feeds this function's output through those models'
-    model_validate and asserts it succeeds). `pre_existing` (baseline=
+    models field-for-field (tests/model/test_views.py feeds this function's output
+    through those models' model_validate). `pre_existing` (baseline=
     "standing" only; empty otherwise) is flattened the same way as
     `violations` -- same shape, never counted against `ok`."""
     return {

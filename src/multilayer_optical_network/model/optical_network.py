@@ -25,19 +25,17 @@ if TYPE_CHECKING:
     from .spectrum import SpectrumGrid
 
 # Modelling-uncertainty margin held back from every mode-feasibility decision, in dB.
-# NOT a transceiver property: editing modulation_formats.yaml's thresholds instead
-# would conflate the transceiver SPECIFICATION with design POLICY and make the
-# composition-safety argument undocumentable. Carried on the model so a clone/branch
-# inherits it and a scenario can tune it. gnpy's own `sys_margins` (declared in
-# synthesize.py's SI block) is NOT this: gnpy consumes it only in request.py's path
-# computation, which this adapter bypasses by propagating elements directly.
+# NOT a transceiver property: raising modulation_formats.yaml's thresholds instead
+# would mix the transceiver SPECIFICATION with design POLICY. Carried on the model so a
+# clone/branch inherits it and a scenario can tune it. gnpy's own `sys_margins`
+# (declared in synthesize.py's SI block) is NOT this: gnpy consumes it only in
+# request.py's path computation, which this adapter bypasses by propagating elements
+# directly.
 #
-# 0.5 dB: ~3x headroom over the MEASURED composition error bound (Task A4) at a 3.0%
-# aggregate-capacity cost, over 174 sampled decisions on german_17. 0.2 dB is
-# defensible if capacity ever becomes binding -- it still covers composition to 15 hops
-# at 1.4% -- but it must stay strictly above COMPOSITION_ERROR_BOUND_DB or Task A5's
-# safety theorem no longer holds (test_composed_selection_is_genuinely_feasible
-# asserts that relation directly).
+# It must stay strictly above composition.COMPOSITION_ERROR_BOUND_DB (0.23 dB), or a mode
+# chosen from an estimated GSNR may not work (checked by
+# test_composed_selection_is_genuinely_feasible). 0.5 dB is about twice that and costs
+# 3.0% of total capacity, over 174 sampled decisions on german_17 (1.4% at 0.2 dB).
 DEFAULT_DESIGN_MARGIN_DB = 0.5
 
 
@@ -63,14 +61,10 @@ class OpticalNetworkModel:
     """Optical state only. Zero knowledge of Router/IPLink/Service.
 
     ``NetworkModel`` inherits from this class, so every mutator defined here is
-    available on a ``NetworkModel`` automatically -- including ones added after
-    this split. If a *future* optical mutator needs IP-side cleanup (the way
-    ``remove_lightpath`` needs to unbind IP links), it will be silently
-    inherited without that cleanup unless ``NetworkModel`` explicitly overrides
-    it, the same way ``NetworkModel.remove_lightpath`` overrides this class's
-    optical-only version. Treat "does this new optical mutator need an
-    IP-layer override in NetworkModel?" as a standing review question whenever
-    a mutator is added here.
+    available on a ``NetworkModel`` automatically. When adding one, check whether it
+    needs IP-side cleanup: if so, ``NetworkModel`` must override it, as it does for
+    ``remove_lightpath`` (which has to unbind IP links), or the cleanup is silently
+    missing.
     """
 
     def __init__(
@@ -128,10 +122,10 @@ class OpticalNetworkModel:
         return self
 
     def clone(self) -> Self:
-        """Deep-ish copy of the model with independent collections. The single
-        home for model duplication (SnapshotStore and Phase 7 both use it). The
-        clone is always UNFROZEN regardless of this model's frozen state, so a
-        frozen snapshot can be thawed into a working copy by cloning it.
+        """Deep-ish copy of the model with independent collections. The only place
+        where a model is duplicated. The clone is always UNFROZEN regardless of this
+        model's frozen state, so a frozen snapshot can be thawed into a working
+        copy by cloning it.
 
         Template method: the new object is built with ``type(self)`` and its
         state filled in by ``_copy_state_into``, so a subclass (``NetworkModel``)
@@ -277,9 +271,9 @@ class OpticalNetworkModel:
         for oms_id in lp.oms_sequence:
             if oms_id not in self._oms:
                 raise ValueError(f"unknown OMS {oms_id!r}")
-        # S1-4: the OMS sequence must physically chain (each OMS's dst_node must
-        # equal the next OMS's src_node). A gap or inversion otherwise passes
-        # silently and mislocates endpoints in _lightpath_endpoints (S7-1).
+        # The OMS sequence must physically chain (each OMS's dst_node must equal the
+        # next OMS's src_node). A gap or inversion would otherwise pass silently and
+        # give wrong endpoints in _lightpath_endpoints.
         seq = lp.oms_sequence
         for a, b in zip(seq, seq[1:]):
             oa, ob = self._oms[a], self._oms[b]
@@ -289,9 +283,9 @@ class OpticalNetworkModel:
                     f"(->{oa.dst_node_id!r}) does not meet {b!r} "
                     f"({ob.src_node_id!r}->)"
                 )
-        # S1-5: if the model carries a spectrum grid, validate the carrier is
-        # a channel now (channel_of raises ValueError) rather than deferring the
-        # error to build_spectrum_state at routing time.
+        # If the model carries a spectrum grid, refuse an off-grid carrier here
+        # (channel_of raises ValueError) rather than in build_spectrum_state at routing
+        # time.
         if self._grid is not None:
             self._grid.channel_of(lp.center_freq_hz)
         self._lightpaths[lp.id] = lp
@@ -442,7 +436,7 @@ class OpticalNetworkModel:
         # Another symbol rate also disturbs the neighbours differently.
         if self.modes.get(mode_id).signal != self.modes.get(lp.mode_id).signal:
             self._invalidate_qot_sharing_oms(lp.oms_sequence)
-        # S1-7: the mode's required-GSNR threshold changed, so this lightpath's
+        # The mode's required-GSNR threshold changed, so this lightpath's
         # margin (hence derived capacity) is stale until recompute. Clear it so
         # ip_link_capacity_gbps reports "unknown" rather than a stale value.
         self._outdate_qot(lp_id)
@@ -458,7 +452,7 @@ class OpticalNetworkModel:
         amp = self._amplifiers[amp_id]
         self._amplifiers[amp_id] = replace(amp, nf_db=_shifted(
             f"noise figure of {amp_id!r}", amp.nf_db, delta_db))
-        # S1-7: any lightpath crossing this amp is now stale.
+        # Any lightpath crossing this amp is now stale.
         self._invalidate_qot_on_span_of(amp_id)
         if self_check.ENABLED:
             self._self_check("apply_nf_delta")
@@ -470,7 +464,7 @@ class OpticalNetworkModel:
         f = self._fibers[fiber_id]
         self._fibers[fiber_id] = replace(f, extra_loss_db=_shifted(
             f"extra loss of {fiber_id!r}", f.extra_loss_db, delta_db))
-        # S1-7: any lightpath crossing this fiber is now stale (see apply_nf_delta).
+        # Any lightpath crossing this fiber is now stale (see apply_nf_delta).
         self._invalidate_qot_on_span_of(fiber_id)
         if self_check.ENABLED:
             self._self_check("apply_loss_delta")
@@ -526,7 +520,7 @@ class OpticalNetworkModel:
         """Clear specific failed assets, or all when asset_ids is empty. Names are read as
         in ``mark_failed``; one that is neither known nor failed raises KeyError.
 
-        S8-6: also drop the -inf QoT sentinels that inject_failure wrote for any
+        Also drops the -inf QoT sentinels that inject_failure wrote for any
         lightpath that no longer crosses a *remaining* failed asset, so
         _failed_assets and _qot_state can't disagree. The dropped entries read as
         "unknown" (LookupError) until the next recompute — the honest state, since
@@ -613,8 +607,8 @@ def terminal_roadm_id(
     Each importer OMS's ``elements`` start at ``roadm_<src>`` but omit the drop
     ROADM (``roadm_<dst>``), so ``oms_seq_asset_set`` never includes it. Callers
     that must reason about the whole physical footprint — e.g. failing the
-    destination ROADM (S8-3) — add this. Returns None when the path drops into a
-    bare transceiver (no ``roadm_<dst>`` registered), as in legacy toy models.
+    destination ROADM — add this. Returns None when the path drops into a bare
+    transceiver (no ``roadm_<dst>`` registered).
     """
     if not oms_sequence:
         return None
@@ -628,7 +622,7 @@ def lightpath_footprint(
 ) -> FrozenSet[str]:
     """The full physical footprint of an OMS-sequence, in both directions: every OMS
     and its elements, the paired return OMS and their elements, and the terminal drop
-    ROADM the OMS elements omit (S8-3).
+    ROADM the OMS elements omit.
 
     The return direction belongs here because a lightpath is bidirectional: its QoT is
     the worse of the two directions, so losing either fiber loses the lightpath. See

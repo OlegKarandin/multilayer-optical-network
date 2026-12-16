@@ -2,11 +2,11 @@
 model in place via apply_op; replay applies a whole plan to a fresh clone so the
 input model is never touched. validate_plan/commit_plan drive these.
 
-Decision 1 (plan doc): modelling a plan as a *sequence replayed op-by-op* — not a
-before/after pair — is what makes "check every intermediate state" concrete. The
-make-before-break overlap is not a special construction: it is simply the state
-between a provision and its matching teardown, where both channels exist and
-loading_from_model already returns both.
+A plan is a *sequence replayed op-by-op*, not a before/after pair; that is what
+makes "check every intermediate state" concrete. The make-before-break overlap
+is not a special construction: it is simply the state between a provision and
+its matching teardown, where both channels exist and loading_from_model already
+returns both.
 """
 from __future__ import annotations
 

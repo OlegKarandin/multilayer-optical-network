@@ -8,7 +8,7 @@ no modeling logic. It serializes exactly the four registries a build populates
 why a lightpath is down, and re-applies them through the
 model's own mutators. The physical layer is deliberately NOT serialized: it is
 re-derived every startup by model_from_abstract_graph, so it cannot round-trip
-wrong. See docs/superpowers/specs/2026-08-07-operating-state-file-design.md.
+wrong.
 """
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ def dump_state(model: "NetworkModel", *, fingerprint: str, meta: dict) -> dict:
     load, with one exception: `design_margin_db` (written here as
     `model.design_margin_db`) IS read back, by `load_model_from_state_file`,
     because every stored `margin_db` is a USABLE margin measured against that
-    value (Task A1's semantic); loading the file into a model with a
+    value; loading the file into a model with a
     different design margin would silently reinterpret those numbers.
     `fingerprint` is written into it as `topology_fingerprint`.
     """

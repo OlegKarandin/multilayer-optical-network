@@ -4,15 +4,12 @@ Margin is an OUTPUT: the sweep screens recorded margin; inject_degradation
 perturbs a physical parameter and lets margin move via recompute. None of these
 mutate ground truth — callers pass a branch model.
 
-Stage 8 assumptions (recorded explicitly, from the inspection roadmap):
-- Injection mutates the model's physical parameters in place on a BRANCH;
-  correctness depends on snapshots._clone copying the mutated
-  _amplifiers/_fibers AND _failed_assets, and diff() reporting failed_assets
-  — verified present.
-- `inject_failure`'s -inf QoT sentinel — not `_failed_assets` alone — is the
-  mechanism that reaches `simulate_ip_routing` (see
-  ip_routing.simulate_ip_routing's S5-7 docstring for how a bare
-  model.mark_failed() without a subsequent recompute would be missed there).
+Assumptions:
+- Injection mutates the model's physical parameters in place on a BRANCH, so a
+  clone must copy _amplifiers, _fibers and _failed_assets, and a diff must report
+  failed assets.
+- `inject_failure`'s -inf QoT value — not `_failed_assets` alone — is what
+  `simulate_ip_routing` sees (see its docstring).
 - `margin_threshold_sweep` is a pure read; lightpaths with no recorded QoT are
   omitted, never defaulted. Margin is never an input anywhere in this module.
 """
@@ -45,25 +42,20 @@ def loading_from_model(model: NetworkModel) -> LoadingState:
 
     Deliberately NOT built via LoadingState.union(): this is a network-wide
     comb spanning every lightpath regardless of which OMS it rides, so two
-    lightpaths legitimately sharing a center frequency on physically disjoint
-    fibers (ordinary wavelength reuse) is expected and must NOT raise here.
-    recompute_qot_under_loading (the sole consumer of this function's output)
-    already documents this: it reduces `loading.channels` to a per-grid-slot
-    occupancy bitmask and intersects it with each lightpath's OWN per-OMS
-    occupancy (S4-6/S8-5) rather than trusting frequency uniqueness across the
-    whole comb, precisely so cross-fiber reuse doesn't look like a clash. A
-    genuine same-fiber, same-slot clash is a different, already-covered check:
-    validate.py's _spectrum_clash_findings (per-OMS occupancy, not this
-    function) and add_lightpath's on-grid check -- see network.py."""
+    lightpaths sharing a center frequency on physically disjoint fibers
+    (ordinary wavelength reuse) are expected and must NOT raise here.
+    recompute_qot_under_loading, the consumer, keeps each channel to the OMS its
+    lightpath crosses. A genuine clash on one fiber is found by validate.py's
+    _spectrum_clash_findings."""
     channels = []
     for lp in model.list_lightpaths():
         mode = model.modes.get(lp.mode_id)
         channels.append(Channel(
             center_freq_hz=lp.center_freq_hz,
             slot_width_hz=mode.channel_spacing_hz,
-            power_dbm=None,  # S2-2: use the adapter tx_power default
+            power_dbm=None,  # use the adapter tx_power default
             mode_id=lp.mode_id,
-            baud_rate_hz=mode.symbol_rate_baud,  # S2-4: per-carrier spectral shape
+            baud_rate_hz=mode.symbol_rate_baud,  # per-carrier spectral shape
         ))
     return LoadingState(channels=tuple(channels))
 
@@ -183,7 +175,7 @@ def inject_failure(model: NetworkModel, asset_ids: Tuple[str, ...]) -> FailureRe
 
 
 # ---------------------------------------------------------------------------
-# Task 5: inject_degradation + DegradationReport
+# inject_degradation + DegradationReport
 # ---------------------------------------------------------------------------
 
 
@@ -216,7 +208,7 @@ def _has_qot(model: NetworkModel, lp_id: str) -> bool:
 
 
 def _feasible(margin_db: float) -> bool:
-    """The single feasibility predicate (S8-4): mode_feasible ⇔ margin ≥ 0.
+    """The single feasibility predicate: mode_feasible ⇔ margin ≥ 0.
 
     Both feasible_before and feasible_after derive from this, so a future change
     to the feasibility rule can't silently split the two sides of a crossing.
@@ -272,7 +264,7 @@ def inject_degradation(
     crossings: List[str] = []
     for lp in model.list_lightpaths():
         st = model.get_qot_state(lp.id)
-        # S8-2: a lightpath with no feasible baseline cannot "cross" from feasible
+        # A lightpath with no feasible baseline cannot "cross" from feasible
         # to infeasible. Absent-from-before => margin_before is NaN, feasible_before
         # is False, so it is excluded from the crossing set.
         had_baseline = lp.id in before
@@ -337,59 +329,37 @@ def whatif_sensitivity(
     nominal baseline and one with inject_degradation applied) for the SAME
     path/direction/mode/loading — isolates which asset's OWN contribution
     changed, not the cumulative gsnr_db_after figure (which shifts at every
-    element downstream of the real cause too, echoing it rather than isolating
-    it). Read-only: computes QoT fresh on each model, mutates neither. Both
-    result_ids remain retrievable afterward via get_qot_breakdown (same
-    `store` for both calls).
+    element downstream of the real cause too). Read-only: computes QoT fresh on
+    each model, mutates neither. Both result_ids remain retrievable afterward via
+    get_qot_breakdown (same `store` for both calls).
 
-    Task 14: a naive diff of model_a's and model_b's own per-element
-    gsnr_delta_db (each already a marginal, hop-to-hop figure) still leaks —
-    every element AFTER the real perturbation receives a different *input* SI
-    in model_b's propagation than in model_a's, even when that downstream
-    element's own physical parameters are unchanged, so its own marginal delta
-    shifts too (confirmed empirically: a +4 dB NF bump on one amp showed the
-    correct -1.53 dB there, but also a leaked +0.29 dB / +0.19 dB at untouched
-    downstream amps). Per-row isolation fixes this: for each element position,
-    `isolate_element_contribution` replays model_a's OWN trace up to that
-    position, then substitutes ONLY model_b's version of that one element, and
-    the row compares model_a's baseline delta at that position to THIS
-    isolated delta — not to model_b's own (leaky) cumulative trace value.
+    Each row comes from `isolate_element_contribution`: model_a's own trace up to
+    that position, then ONLY model_b's version of that one element. Simply
+    subtracting the two models' per-element deltas would not do: every element AFTER
+    the perturbed one receives a different input, so its delta shifts although the
+    element itself is unchanged (measured: a +4 dB NF bump on one amp gives the correct
+    -1.53 dB there, but also +0.29 dB / +0.19 dB at untouched downstream amps).
 
-    Known blind spot (pre-existing, not introduced by Task 14 — pre-fix, this
-    case misattributed the delta to the wrong element; post-fix nothing is
-    misattributed, it is simply silent): a perturbation whose only effect is at
-    the very first noise-introducing element in the chain (e.g. a booster amp
-    right after the launch transceiver) can show `gsnr_contribution_delta_db`
-    as 0.0 on EVERY row, even though `delta_gsnr_db` (the whole-path summary
-    above) is nonzero. That element's `gsnr_delta_db` is `-inf` in both
-    branches (the adapter's own `prev_gsnr_db` starts at `+inf`), and
-    `_safe_delta`'s `-inf == -inf -> 0.0` handling collapses the row. When this
-    happens, `ase_contribution_delta_db` / `nli_contribution_delta_db` on the
-    same row still correctly pinpoint the perturbed element (both are plain
-    finite-value deltas, not gated by the same infinity collapse).
+    Known blind spot: a perturbation whose only effect is at the very first
+    noise-introducing element in the chain (e.g. a booster amp right after the launch
+    transceiver) can show `gsnr_contribution_delta_db` as 0.0 on EVERY row, even
+    though `delta_gsnr_db` (the whole-path summary) is nonzero. That element's
+    `gsnr_delta_db` is `-inf` in both branches (the trace starts noise-free, at
+    +inf), and `_safe_delta` makes the difference 0.0. In that case
+    `ase_contribution_delta_db` / `nli_contribution_delta_db` on the same row still
+    point at the perturbed element, since both are differences of finite values.
 
-    Sign/decomposition caveat: rows localize which element's OWN parameters
-    changed between the two branches — they are not a decomposition of
-    `delta_gsnr_db` and do not sum or reconcile to it, and a given row's sign
-    can differ from `delta_gsnr_db`'s sign. Confirmed empirically for a pure
-    loss injection (+4 dB on one fiber, 10-span model, delta_gsnr_db=-0.366):
-    the only nonzero `gsnr_contribution_delta_db` row is the perturbed
-    fiber's OWN row (here +0.044), not a downstream one — every other row,
-    including the very next amp, reads exactly 0.0 on `gsnr_contribution_delta_db`,
-    which is the isolation working as intended. That row's sign can read
-    positive because the injected loss lands at that fiber's own input
-    (`extra_loss_db` maps to gnpy's `att_in`), so the signal traversing that
-    same fiber is weaker and generates less NLI inside it: signal and ASE
-    both drop by the full loss delta while NLI drops further, so the local
-    ratio improves even though the whole path degrades. The downstream amp's
-    row instead shows the CAUSE of that degradation, not a share of it:
-    `ase_contribution_delta_db` / `nli_contribution_delta_db` shift by the
-    design-time gain re-target (here +4.0 / +4.0, matching the +4 dB loss
-    delta) — a real change to that amp's operating point, not a leftover of
-    the perturbed element. Its `gsnr_contribution_delta_db` nonetheless stays
-    exactly 0.0: a pure gain change scales signal, ASE and NLI by the same
-    factor, so the ratio (and therefore GSNR) is invariant to it; no row
-    carries `delta_gsnr_db` itself."""
+    Rows are not a decomposition of `delta_gsnr_db`: they do not sum to it, and a
+    row's sign can differ from its sign. Example (measured): +4 dB of loss on one
+    fiber, 10-span model, delta_gsnr_db=-0.366. The only nonzero
+    `gsnr_contribution_delta_db` row is the perturbed fiber's own, and it is positive
+    (+0.044): the loss lands at that fiber's input (`extra_loss_db` maps to gnpy's
+    `att_in`), so the signal in that fiber is weaker and generates less NLI. Signal and
+    ASE both drop by the full loss while NLI drops further, so the local ratio improves
+    even though the whole path degrades. The next amp's row shows +4.0 / +4.0 in
+    `ase_contribution_delta_db` / `nli_contribution_delta_db`: its design gain rises to
+    make up for the loss. Its `gsnr_contribution_delta_db` stays exactly 0.0, because
+    gain scales signal, ASE and NLI by the same factor."""
     state_a, rid_a = compute_qot(model=model_a, store=store, oms_sequence=oms_sequence,
                                  direction=direction, mode_id=mode_id, loading=loading)
     state_b, rid_b = compute_qot(model=model_b, store=store, oms_sequence=oms_sequence,

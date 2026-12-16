@@ -1,4 +1,4 @@
-"""Step-4 solvers: routing + disjointness over the optical OMS graph.
+"""Routing + disjointness solvers over the optical OMS graph.
 
 Deterministic, pure functions over the NetworkModel. Outcomes are typed
 (`SolverStatus`); "no path" / "no disjoint pair" are typed results, never
@@ -9,15 +9,14 @@ Parallel OMS between the same node pair are distinct routes, so candidate
 enumeration walks node-simple-paths and expands the parallel-edge choices per
 hop (node-level k-shortest alone would collapse parallel OMS into one route).
 
-Stage 6 assumptions (recorded explicitly, from the inspection roadmap):
-- The OMS routing graph is DIRECTED (S6-4): one edge per OMS in its travel
+Assumptions:
+- The OMS routing graph is DIRECTED: one edge per OMS in its travel
   direction; a bidirectional span is two independent directed OMS/edges, so
   compute_paths(A,B) can never return the B->A OMS and compute_disjoint_paths
   can never return the two directions of one span as a "disjoint" pair.
 - Avoidance is layer-agnostic per-OMS-edge pruning, applied twice
-  (build_oms_graph and re-threaded through _oms_between) — the design's key
-  correctness property; it holds because both filter on the same `forbidden`
-  set (see S6-9 below).
+  (build_oms_graph and re-threaded through _oms_between). Both must filter on the
+  same `forbidden` set.
 - `avoid.assets` intersects the OMS asset set (oms id + fiber/amp/roadm
   elements) PLUS both endpoint nodes, so naming a ROADM id in avoid.assets
   prunes every OMS through it, not just one fiber at that site.
@@ -175,22 +174,14 @@ def _avoid_sets(
 ) -> Tuple[frozenset, frozenset, frozenset]:
     """Extract (avoid_assets, avoid_srlgs, avoid_risk_groups) from a constraints
     dict, folding in `model.failed_assets()`. Missing/empty constraints ->
-    avoid_assets is exactly the failed-asset set (still empty on a model with no
-    failures, so behavior for the no-failure case is unchanged).
+    avoid_assets is exactly the failed-asset set.
 
-    S6-7 fix (2026-07-24): srlgs and risk_groups are now two distinct namespaces
-    (mirrors exposure.py's srlg:/rg: keys) instead of one risk_groups key matching
-    both static SRLGs and dynamic RiskGroups — an id collision between the two no
-    longer silently expands both.
+    srlgs and risk_groups are two distinct namespaces (as exposure.py's srlg:/rg:
+    keys), so one id used in both never expands both.
 
-    Task-9 fix (2026-07-29): routing previously never consulted
-    `model.failed_assets()`, so `compute_paths`/`compute_disjoint_paths` could
-    hand back a typed SOLUTION that routes straight onto a fiber `inject_failure`
-    had already marked dead — the -inf QoT sentinel only bites once QoT is
-    computed on the resulting path, not at the routing/graph-search stage. Folding
-    failed_assets() into avoid_assets here — the SAME set `forbidden_oms` already
-    prunes on — reuses the existing avoid-constraint filtering mechanism instead
-    of adding a second, parallel one."""
+    Failed assets must be avoided here: the -inf QoT that marks a failure only shows
+    once QoT is computed on the resulting path, so without this a solver would return
+    a SOLUTION straight over a dead fiber."""
     assets, srlgs, risk_groups = read_avoid(
         model, check_constraints(model, constraints).get("avoid"))
     return assets | model.failed_assets(), srlgs, risk_groups
@@ -204,7 +195,7 @@ def forbidden_oms(
     fiber/amp/roadm elements, or either endpoint node) is in avoid_assets, or if
     a named SRLG (avoid_srlgs) or RiskGroup (avoid_risk_groups) has a member
     intersecting the OMS's physical asset set. SRLGs and RiskGroups are searched
-    separately (S6-7 fix) — an id collision between the two no longer double-matches."""
+    separately, so an id used in both namespaces does not match twice."""
     if not avoid_assets and not avoid_srlgs and not avoid_risk_groups:
         return frozenset()
     group_members: set = set()
@@ -241,8 +232,7 @@ def _hop_combos(hop_options: Sequence[Sequence[str]], *, diagonal_first: bool) -
     """Yield per-hop OMS-choice combinations for one node path.
 
     `diagonal_first=False` is plain `itertools.product` odometer order
-    (unchanged — this is what `compute_paths`, i.e. `max_node_paths=None`,
-    always gets).
+    (what `compute_paths`, i.e. `max_node_paths=None`, always gets).
 
     `diagonal_first=True` (only used when a per-node-path emission cap is in
     play, i.e. `compute_disjoint_paths`) first yields the "diagonal" combos
@@ -289,7 +279,7 @@ def _enumerate_oms_paths(
     not count toward the limit) — so a highly-parallel earlier node path cannot
     starve topological diversity in the disjoint-pair search.
 
-    S6-5: `weight="length"` is only APPROXIMATELY length-ordered, not a true
+    `weight="length"` is only APPROXIMATELY length-ordered, not a true
     k-shortest-by-km guarantee — the collapsed simple graph gives each hop the
     MINIMUM parallel-OMS length, so node paths are ranked by best-case
     parallel, and hop expansion then emits every parallel per hop in odometer
@@ -318,12 +308,10 @@ def _enumerate_oms_paths(
     simple.add_nodes_from(g.nodes)
     for u, v in g.edges():
         if by_length:
-            # S6-9: min() assumes _oms_between(u, v, forbidden=forbidden) is
-            # non-empty for every edge g.edges() yields — true only because `g`
-            # (from build_oms_graph) and _oms_between are filtered on the SAME
-            # `forbidden` set. If the two filters ever diverge this raises
-            # ValueError on an empty min() rather than silently misrouting;
-            # that's intentional — a loud failure, not a defensive fallback.
+            # min() needs _oms_between(u, v, forbidden=forbidden) to be non-empty for
+            # every edge of `g`, which holds because both are filtered on the SAME
+            # `forbidden` set. If the two filters ever diverge, the ValueError is
+            # intended: a loud failure instead of a wrong route.
             w = min(oms_length_km(model, o) for o in _oms_between(model, u, v, forbidden=forbidden))
             if simple.has_edge(u, v):
                 simple[u][v]["weight"] = min(simple[u][v]["weight"], w)
@@ -337,44 +325,26 @@ def _enumerate_oms_paths(
     # many parallel OMS (emissions exponential in hop count) can alone
     # consume the entire k-emission window before a later, topologically
     # distinct node path (e.g. a fully node-disjoint bypass) is ever reached,
-    # silently starving disjoint-pair search. compute_paths (max_node_paths
-    # is None) is unaffected: per_path_cap falls back to k, identical to
-    # today's behavior.
+    # silently starving disjoint-pair search. For compute_paths (max_node_paths
+    # is None) there is no such cap.
     per_path_cap = max(1, k // max_node_paths) if max_node_paths is not None else k
-    # The per-path cap above closes the "one parallel-heavy node path starves
-    # a distinct bypass node path" bug, but on its own reintroduces a
-    # narrower instance of the SAME wrong-answer class: within a single
-    # (possibly the ONLY) node path, plain odometer order can put that node
-    # path's own most-diverse combinations — e.g. the two SRLG-pure "all
-    # conduit A" / "all conduit B" combos in a working/protection-over-
-    # diverse-conduits topology — near opposite ends of the enumeration, so a
-    # cap smaller than the full product truncates one away even when the
-    # global budget k has room to spare. diagonal_first reorders emission
-    # WITHIN a node path (not across node paths, and not the per_path_cap
-    # value itself) so those extremes are seen first regardless of cap size.
-    # Gated on max_node_paths is not None so compute_paths (which always
-    # passes max_node_paths=None) gets diagonal_first=False and therefore
-    # plain itertools.product order, unchanged from before this fix.
+    # The cap alone could still hide the answer within a single node path: in plain
+    # odometer order its most diverse combinations (e.g. "all conduit A" and "all
+    # conduit B", the two SRLG-pure ones) sit near opposite ends, so a cap smaller than
+    # the full product cuts one off. diagonal_first emits these extremes first. Off for
+    # compute_paths (max_node_paths is None), which keeps itertools.product order.
     diagonal_first = max_node_paths is not None
 
     emitted = 0
     node_paths = nx.shortest_simple_paths(
         simple, src, dst, weight="weight" if by_length else None)
     node_paths_seen = 0
-    # Node paths whose _hop_combos iterator hit the per_path_cap before
-    # running dry, in the order their node path was first seen. Parked
-    # (node_path, iterator) pairs, not discarded -- the second pass below
-    # resumes each generator exactly where it stopped (no re-emission, no
-    # restart) once every node path has had its fair first share. This is
-    # what closes the index-misaligned regression: diagonal_first only
-    # reorders emission WITHIN a node path's product so INDEX-aligned
-    # extremes (same parallel index at every hop) surface early; when
-    # parallel ordering is not index-aligned across hops (e.g. weight="length"
-    # sorting by physical fiber length rather than a fixed plane/SRLG index),
-    # the genuinely disjoint pair is some other, non-diagonal combo that can
-    # still sit past per_path_cap in a single node path's own enumeration --
-    # draining the SAME iterator further (not re-deriving one) is the only
-    # way to reach it without re-emitting what was already yielded.
+    # (node_path, iterator) pairs that hit per_path_cap before running dry, in first-seen
+    # order. The second pass below resumes each iterator where it stopped, once every node
+    # path has had its share. Needed because diagonal_first only brings forward the
+    # combinations with the same parallel index at every hop. When the index does not
+    # follow the conduit (weight="length" sorts by fiber length), the disjoint pair is
+    # some other combination and can sit past per_path_cap.
     parked: List[Tuple[Tuple[str, ...], Iterator[Tuple[str, ...]]]] = []
     # nx.shortest_simple_paths is a generator function: its body -- including
     # the NetworkXNoPath-raising internal call -- does not execute until the
@@ -407,43 +377,19 @@ def _enumerate_oms_paths(
                 if emitted >= k:
                     return
                 if emitted_this_path >= per_path_cap:
-                    # First pass respects the per-path cap unconditionally
-                    # (preserves the original Task-8 property: one highly-
-                    # parallel node path cannot consume the whole budget
-                    # before other node paths are considered). Park the
-                    # live iterator rather than dropping it -- it may not be
-                    # exhausted, and the resumption pass below may still have
-                    # global budget to drain it further. compute_paths
-                    # (max_node_paths is None) never reaches this branch:
-                    # per_path_cap == k there, so `emitted >= k` above always
-                    # fires first and returns -- `parked` stays empty and this
-                    # function's behaviour is byte-for-byte unchanged.
+                    # Park the iterator: it may have more, and the second pass may have
+                    # budget for it. compute_paths never gets here: its per_path_cap is
+                    # k, so `emitted >= k` returns first.
                     parked.append((tuple(node_path), combo_iter))
                     break
     except nx.NetworkXNoPath:
         pass
 
-    # Second pass: only reachable with something parked, which only happens
-    # when max_node_paths is not None (see comment above) -- so this is a
-    # no-op, zero-overhead for compute_paths. Resume every parked node path's
-    # own iterator ROUND-ROBIN -- one next() per still-live iterator per
-    # sweep, in first-parked order -- continuing until every iterator is
-    # exhausted or the global budget k is hit.
-    #
-    # Third-round-review fix: an earlier version of this resumption drained
-    # each parked iterator SEQUENTIALLY (parked[0] fully to exhaustion or
-    # budget-out, THEN parked[1], ...). That reintroduced the same
-    # wrong-answer bug class a third time with no fairness discipline: a
-    # single early, combo-rich parked node path (e.g. a "trunk" route sorting
-    # first with a large parallel product) could consume ALL remaining
-    # budget during its own drain, starving every LATER parked node path's
-    # resumption completely -- even when total emissions were far under k and
-    # a genuinely disjoint pair sat in the starved node path, past its own
-    # per_path_cap share. Round-robin gives each still-live parked iterator
-    # one emission per sweep, so no single node path can monopolize the
-    # resumption budget at another's expense; a node path is only dropped
-    # from rotation once ITS OWN iterator is exhausted (StopIteration), never
-    # because a sibling iterator used up the shared budget first.
+    # Second pass: resume the parked iterators ROUND-ROBIN, one combination each per
+    # sweep, until all are exhausted or the global budget k is hit. Draining them one
+    # after another would let a single node path with many parallels (a "trunk" that
+    # sorts first) use up the whole remaining budget, and a disjoint pair in a later node
+    # path would be missed: a false NO_SOLUTION.
     live = list(parked)
     while live and emitted < k:
         still_live: List[Tuple[Tuple[str, ...], Iterator[Tuple[str, ...]]]] = []
@@ -517,11 +463,9 @@ def check_disjointness(
     be laid out starting exactly at its true demand source and ending exactly
     at its true demand destination; a caller that has the true endpoints
     on hand (e.g. a service's src_router/dst_router resolved to optical nodes)
-    should pass them explicitly -- mirrors multilayer_disjoint.placement_
-    footprint_keys/disjoint_pairs' `endpoints` kwarg, the fix for the identical
-    mechanism in the layered engine. Omitted (None), the prior positional-
-    inference behavior is preserved for callers with no service/demand context
-    (e.g. the raw MCP audit tool given two arbitrary OMS-sequences).
+    should pass them explicitly, as for multilayer_disjoint.disjoint_pairs'
+    `endpoints`. Omitting them (None) is for callers with no service/demand context
+    (e.g. an audit of two arbitrary OMS-sequences).
 
     `names_a`/`names_b`: ids of the lightpaths and IP links each path rides, so that a
     group naming one of them counts (see path_basis_keys). An OMS-sequence alone cannot
@@ -598,7 +542,7 @@ def compute_disjoint_paths(
     automatically excluded from the search graph, on top of any explicit
     `constraints["avoid"]` (see `_avoid_sets`).
 
-    S6-8: "minimum-overlap" (best_effort) minimizes the COUNT of shared
+    "minimum-overlap" (best_effort) minimizes the COUNT of shared
     namespaced keys (`len(shared)`), not physical severity — one shared SRLG
     (1 key) ranks better than two shared amps (2 keys) regardless of how many
     correlated physical assets the SRLG actually covers. Documented rather than

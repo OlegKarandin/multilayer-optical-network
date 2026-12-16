@@ -18,9 +18,8 @@ from .optical_network import (  # noqa: F401
 class ExposureResult:
     """Result of intersecting a service's asset footprint with a risk group.
 
-    `both_intersect` is the load-bearing signal: working AND protection both
-    touch the group, so the pair that was disjoint at design time is now
-    correlated under this partition (CLAUDE.md scenario 1).
+    `both_intersect` is the signal that matters: working AND protection both touch the
+    group, so a pair that was disjoint at design time is correlated under this partition.
     """
     service_id: str
     risk_group_id: str
@@ -41,7 +40,7 @@ def path_endpoint_exclusions(
     is mandated by the demand, not a routing choice, so it is excluded from every
     disjointness comparison (see ``path_basis_keys``). Uses the ``roadm_<node>``
     convention already relied on by ``terminal_roadm_id`` and ``_resolve_endpoint``;
-    the ROADM set is empty for endpoints with no registered ROADM (legacy toy
+    the ROADM set is empty for endpoints with no registered ROADM (bare
     transceiver endpoints), which makes the exclusion a safe no-op there.
 
     ``endpoints``, when given as ``(src_node, dst_node)``, is used VERBATIM
@@ -186,14 +185,9 @@ def path_basis_keys(
     # both paths is mandated by the demand, not a routing correlation, so it must
     # not intersect for physical, srlg, risk_group, or union.
     #
-    # Uses lightpath_footprint (not the narrower oms_seq_asset_set) so the
-    # path's own TERMINAL drop ROADM -- omitted from oms.elements by the
-    # importer convention (see lightpath_footprint's docstring) -- is present
-    # to intersect against. endpoint_roadms already correctly names that
-    # terminal ROADM when it IS this path's own true endpoint (subtracted
-    # below), so a NON-endpoint terminal ROADM (e.g. one path's destination
-    # that isn't the other path's, or an SRLG/risk-group asset naming it) now
-    # correctly registers instead of silently never intersecting.
+    # lightpath_footprint, not oms_seq_asset_set: the latter omits the path's terminal
+    # drop ROADM, so a risk group naming only that ROADM would never count. When it is
+    # the path's own true endpoint, endpoint_roadms names it and it is subtracted below.
     phys = lightpath_footprint(model, oms_sequence) - endpoint_roadms
     keys: set[str] = set()
 

@@ -3,23 +3,23 @@
 Coupling chokepoint: capacity is DERIVED from the bound lightpath's QoT-gated
 mode (NetworkModel.ip_link_capacity_gbps), never stored — CLAUDE.md's
 derived-capacity rule. `simulate_ip_routing` is a pure read: it never reroutes,
-never mutates state, and (S5-4) never raises out of the MCP surface.
+never mutates state, and never raises for a missing link or missing QoT.
 
-Stage 5 assumptions (recorded explicitly, from the inspection roadmap):
-- Every IP link's lightpath is assumed to have a recorded QoT state; before the
-  first `recompute_qot_under_loading`, `ip_link_capacity_gbps` raises
-  LookupError and callers here treat that as capacity "unknown" (S5-4), never a
-  crash.
+Assumptions:
+- A lightpath without a recorded QoT state (before the first
+  `recompute_qot_under_loading`, or after a change cleared it) makes
+  `ip_link_capacity_gbps` raise LookupError; callers here treat that as capacity
+  "unknown", never a crash.
 - `working_path` is the steady-state load-bearing path; `protection_path` is a
   dedicated 1:1 standby that reserves (but does not carry) its full demand and is
   activated by `simulate_ip_routing` the instant any working link goes down.
 - An IP link is usable from either end (`is_contiguous_path`) and carries its
   lightpath's full rate in EACH direction: load is counted per direction, against one
-  capacity figure that both directions share (S5-6 — per-direction optical asymmetry
+  capacity figure that both directions share (per-direction optical asymmetry
   never reaches this layer; see NetworkModel.ip_link_capacity_gbps).
-- `offered_load_per_direction` is the working-only NOMINAL load; a pinned path may now
-  reference a removed link (Phase 7 `remove_lightpath`/`remove_ip_link`), which
-  the failover-aware `simulate_ip_routing` treats as a down link, never a KeyError.
+- `offered_load_per_direction` is the working-only NOMINAL load. A path may name a link
+  that was removed (`remove_lightpath`/`remove_ip_link`); the failover-aware
+  `simulate_ip_routing` treats that as a down link, never a KeyError.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ class GroomingMap:
     Attributes:
         by_service: Map from service id to tuple of lightpath ids on its working
             path, IN PATH ORDER, WITH DUPLICATES if the path crosses one
-            lightpath twice (a routing loop). S5-2: chosen over dedup so
+            lightpath twice (a routing loop), so that
             by_service stays a faithful trace of the path, consistent with how
             offered_load_per_direction sums demand per link traversal (also not
             deduped). by_lightpath (the reverse map) DOES dedup service ids,
@@ -182,7 +182,7 @@ def committed_load_per_direction(
 
 
 def _link_status(model: NetworkModel, ip_id: str) -> str:
-    """Three-state link status (C5-1, S5-4): "removed" (absent), "unknown" (present
+    """Three-state link status: "removed" (absent), "unknown" (present
     but no QoT recomputed yet — NOT down), "down" (capacity 0 / margin-negative),
     or "up" (capacity > 0). The unknown state is what stops a freshly-provisioned
     link from spuriously dropping its service before the first recompute."""
@@ -257,8 +257,8 @@ class DroppedService:
 
 @dataclass(frozen=True)
 class IPRoutingResult:
-    """S5-9: `overflow_gbps` (excess on congested links) and `dropped_services`
-    (losses on down links) are computed from disjoint link SETS — a link is
+    """`overflow_gbps` (excess on congested links) and `dropped_services`
+    (losses on down links) come from disjoint sets of links — a link is
     either congested or down, never both — but one SERVICE can appear in both:
     once via a congested link's overflow and again, via a different link on its
     path, in dropped_services. Do not sum the two as "total lost traffic": that
@@ -277,13 +277,11 @@ def simulate_ip_routing(model: NetworkModel) -> IPRoutingResult:
     congestion, drops, and services restored onto protection. Routes nothing;
     only pins the paths already declared on each service.
 
-    S5-7: this function never consults `model.failed_assets()` directly — it
-    trusts that a QoT recompute has already left the right sentinel in
-    `_qot_state` (a bare `mark_failed` with no recompute still downs nothing
-    here; `whatif.inject_failure` / `recompute_qot_under_loading` are the
-    documented entry points that write the -inf sentinel). A link is "down" for
-    failover purposes when it is removed (absent) or margin-negative — see
-    `_link_is_up`.
+    Never consults `model.failed_assets()`: it relies on the recorded QoT, where a
+    failure shows as a margin of -inf. `whatif.inject_failure` and
+    `recompute_qot_under_loading` write that value; a bare `mark_failed` without a
+    recompute takes nothing down here. A link is "down" for failover when it is removed
+    or its margin is negative — see `_link_status`.
     """
     load = active_load_per_direction(model)
     utils: List[LinkUtilization] = []
@@ -296,15 +294,15 @@ def simulate_ip_routing(model: NetworkModel) -> IPRoutingResult:
         try:
             cap = model.ip_link_capacity_gbps(link.id)
         except LookupError:
-            # S5-4: no QoT recorded yet (provisioned pre-recompute). Distinct
-            # "unknown" state, not a crash and not down — a read tool never raises.
+            # No QoT recorded yet: a distinct "unknown" state, not a crash and not
+            # down — a read never raises.
             utils.append(LinkUtilization(link.id, offered, None, None, False, offered_from))
             continue
         is_down = cap == 0.0
         util = None if is_down else offered / cap
         utils.append(LinkUtilization(link.id, offered, cap, util, is_down, offered_from))
         if is_down:
-            down.append(link.id)  # S5-5: enumerate every down link, loaded or idle
+            down.append(link.id)  # every down link, loaded or idle
         elif util is not None and util > 1.0:
             congested.append(link.id)
             overflow += sum(max(0.0, gbps - cap) for gbps in offered_from.values())
@@ -315,7 +313,7 @@ def simulate_ip_routing(model: NetworkModel) -> IPRoutingResult:
         if path is None:
             if not svc.working_path:
                 # A service with demand but no working path: its demand must not
-                # silently vanish — it is lost traffic (Decision 6 conservation).
+                # silently vanish — it is lost traffic.
                 dropped.append(DroppedService(svc.id, "unrouted", ""))
             else:
                 bad_id, kind = _first_bad_link(model, svc.working_path)

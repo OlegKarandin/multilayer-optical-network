@@ -138,14 +138,13 @@ def build_operating_network(
     `protection_constraints` is forwarded to `generate_demands` and attached to
     every PROTECTED demand this builds (`{"basis": ..., "level": ..., "best_effort":
     ...}`, the same shape `solve_allocation`'s per-demand `constraints` reads via
-    `allocation._demand_constraints`). `None` (default) preserves prior behavior:
+    `allocation._demand_constraints`). With `None` (default)
     protected demands carry no `constraints`, so the packer's disjoint-pair search
     falls back to `basis="physical", level="link"`. Pass e.g.
     `{"basis": "srlg", "level": "srlg"}` to provision the operating network's
-    protected services SRLG-disjoint at build time -- the design-time-disjoint
-    precondition CLAUDE.md's scenario 1 (SRLG-disjoint now, risk-group-correlated
-    later) depends on. Static SRLGs must already exist on `model` for this to have
-    any effect; it is a no-op if none are defined."""
+    protected services SRLG-disjoint at build time, the starting point of the core
+    scenario (SRLG-disjoint now, inside one risk group later). Static SRLGs must
+    already exist on `model` for this to have any effect; it is a no-op if none are defined."""
     sites = sorted({r.site for r in model.list_routers()})
     if len(sites) < 2:
         return ScenarioResult(model.clone(), [], ScenarioReport(

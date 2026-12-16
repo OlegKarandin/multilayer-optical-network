@@ -48,7 +48,7 @@ class PlacementPair:
     disjoint: bool
     shared_assets: Tuple[str, ...]
     shared_groups: Tuple[str, ...]
-    overlap: int                 # count of shared namespaced keys (S6-8 semantics)
+    overlap: int                 # count of shared namespaced keys, not severity
 
 
 def disjoint_pairs(model: NetworkModel, candidates, *, basis: str, level: str,
@@ -56,8 +56,8 @@ def disjoint_pairs(model: NetworkModel, candidates, *, basis: str, level: str,
                    endpoints: "tuple[str, str] | None" = None,
                    ) -> List[PlacementPair]:
     """O(k^2) pairwise scan. Fully-disjoint pairs (shared == empty) first; if none
-    and best_effort, min-overlap pairs (ranked by count of shared keys, S6-8 —
-    count of namespaced keys, not physical severity). Returns up to top_n pairs
+    and best_effort, min-overlap pairs (ranked by the count of shared
+    namespaced keys, not by physical severity). Returns up to top_n pairs
     (all of them when top_n is None).
 
     `endpoints`, when given as (src_node, dst_node) -- the demand's TRUE

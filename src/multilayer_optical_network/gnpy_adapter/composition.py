@@ -1,10 +1,10 @@
 """Compose end-to-end GSNR from per-OMS ``1/gsnr_lin`` increments plus an
 analytic endpoint (terminal-ROADM add/drop + tx_osnr) noise term.
 
-Why this module exists: GNPy propagation dominates cold QoT workloads (~16
-propagations/service, ~75% of wall time). Rather than re-propagate a full path
-every time, ``adapter._propagate_loading(capture_increments=True)`` captures
-each OMS's own noise contribution ONCE, inside a real multi-OMS propagation
+Why this module exists: GNPy propagation dominates QoT work with empty caches (~16
+propagations per service, ~75% of wall time in a restoration loop). So
+``adapter._propagate_loading(capture_increments=True)`` captures each OMS's own
+noise contribution ONCE, inside a real multi-OMS propagation
 (by differencing accumulated ``1/gsnr_lin`` at OMS boundaries). This module
 recomposes GSNR for any path built from cached per-OMS increments:
 
@@ -17,8 +17,7 @@ increments is exact -- UNLIKE running one OMS as a standalone lightpath via
 ``harvest_qot``, which runs it as a COMPLETE lightpath (its own endpoint add/
 drop + tx_osnr chain) and so double-counts that endpoint chain once per hop
 when several such single-OMS harvests are summed (-1.23 dB at 2 hops, -1.64 dB
-at 3 -- the false start ``adapter._propagate_loading``'s capture path exists
-to avoid; see its docstring and the composition design doc).
+at 3).
 
 This module has NO dependency on a live gnpy propagation: ``oms_fingerprint``,
 ``endpoint_noise_lin``, and ``endpoint_key`` are pure functions of the
@@ -60,9 +59,8 @@ _ENDPOINT_REF_BW_HZ = 12.5e9
 # an over-selected mode does not degrade gracefully, it reports the IP link DOWN
 # at capacity 0.
 #
-# These two numbers are MEASURED, not extrapolated -- see the table in the commit
-# that introduced them and scripts/measure_composition_error.py. Re-measure
-# before raising MAX_COMPOSED_HOPS or trusting either on a new topology.
+# These two numbers are MEASURED, not extrapolated. Re-measure before raising
+# MAX_COMPOSED_HOPS or trusting either on a new topology.
 #
 # Measured on german_17 (`scripts/measure_composition_error.py`, 17 nodes, 52
 # directed OMS; per-OMS increments harvested from an isolated 1-hop propagation
@@ -89,13 +87,9 @@ _ENDPOINT_REF_BW_HZ = 12.5e9
 #       15   1440      0.1830      0.2185      0.2002
 #       16   1440      0.2019      0.2298      0.2165
 #
-# measured max signed error over all hops: 0.2298 dB. `design_margin_db`
-# defaults to 0.5 today (Task A7; see model.optical_network.
-# DEFAULT_DESIGN_MARGIN_DB), already strictly above this bound -- but the
-# safety property this buys only actually applies once a CALLER wires
-# composition on (`build_cli.py` deliberately still does not pass
-# `increment_cache`, see tests/model/test_propagation_budget.py), per the
-# invariant Task A5's composed-selection gate asserts explicitly.
+# Largest error over all hops: 0.2298 dB. The design margin must stay strictly above
+# this bound (the default, optical_network.DEFAULT_DESIGN_MARGIN_DB, is 0.5 dB), or a
+# mode chosen from a composed GSNR may not work on the real line.
 COMPOSITION_ERROR_BOUND_DB = 0.23
 MAX_COMPOSED_HOPS = 16
 
@@ -130,13 +124,13 @@ def _terminal_roadm_ids(
     """(add-side, drop-side) terminal ROADM ids for *oms_sequence* under
     *direction*.
 
-    Mirrors the S4-4 terminal-ROADM identification ``adapter._apply_penalties``
-    and ``adapter._path_physical_fingerprint`` already use: the add-side ROADM
+    The same two ROADMs that ``adapter._apply_penalties`` and
+    ``adapter._path_physical_fingerprint`` use: the add-side ROADM
     is the first (resolved) OMS's own leading element (``roadm_<src>``, the
     importer's ``_add_directed_oms`` convention puts it at ``elements[0]``);
     the drop-side ROADM is ``roadm_<dst>`` of the last (resolved) OMS -- it is
-    nobody's OMS chain member, appended separately at propagation time
-    (S4-4), so it is derived from ``dst_node_id`` here rather than read off
+    nobody's OMS chain member, appended separately at propagation time, so it
+    is derived from ``dst_node_id`` here rather than read off
     any OMS's ``elements``."""
     if direction == Direction.BACKWARD:
         seq = reverse_oms_sequence(model, oms_sequence)

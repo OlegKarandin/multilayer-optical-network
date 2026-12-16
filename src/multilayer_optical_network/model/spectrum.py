@@ -27,7 +27,7 @@ class FillPolicy(Enum):
     """Acceptance-probe reference-loading policy (acceptance time only).
 
     ACTUAL — probe against the channels lit at probe time (a subset of the
-      eventual load). Today's behavior; order-dependent, optimistic.
+      eventual load). Order-dependent, optimistic.
     FULL — probe against a fully-loaded comb (every non-probe slot lit). The
       delivered mode is chosen to stay feasible as the network fills:
       order-independent and margin-stable. By GSNR monotonicity in interferer

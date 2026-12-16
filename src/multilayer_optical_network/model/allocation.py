@@ -81,8 +81,8 @@ class AdapterEvaluator:
     `(mode_id, path physical fingerprint)` — instead of one per probe. Neither
     the oms_sequence nor the direction is in that key, so physically identical
     element chains (a symmetric span's two directions; two identical parallel
-    paths) share one propagation. Any non-full (subset/ACTUAL) loading falls
-    through to today's per-call `compute_qot` path unchanged.
+    paths) share one propagation. Any non-full (subset/ACTUAL) loading goes
+    through `compute_qot`, one propagation per call.
 
     An optional `increment_cache` (IncrementCache) additionally captures, on
     every real harvest this evaluator performs, each traversed OMS's own
@@ -93,7 +93,7 @@ class AdapterEvaluator:
     calibrated entry (see its own docstring for the full set of safety gates).
     `None` (the default, matching `cache`/`harvest_cache`) disables composition
     entirely — `compose_gsnr` then always returns `None` and `_best_feasible_mode`
-    falls through to today's exact-propagation behaviour unconditionally."""
+    always propagates exactly."""
 
     def __init__(self, model, store, *, cache=None, harvest_cache=None,
                  increment_cache=None) -> None:
@@ -143,12 +143,9 @@ class AdapterEvaluator:
                 if probe_slot in vec:
                     return vec[probe_slot]
                 # The probe's own slot is one an amp/ROADM band-edge filter demuxed
-                # out of the harvest (harvest_qot's dict is not guaranteed complete
-                # -- e.g. this repo's grid/amp-band config always drops the topmost
-                # slot). Fall back to compute_qot for this one call rather than
-                # raising a KeyError; compute_qot has this same underlying
-                # band-edge limitation for such a probe, so this does not
-                # introduce new incorrect behavior.
+                # out of the harvest (none with this repo's grid and amplifier band,
+                # see bands.py). Fall back to compute_qot for this one call rather than
+                # raising a KeyError; it has the same band-edge limitation.
         state, _ = compute_qot(
             model=self._model, store=self._store, oms_sequence=tuple(oms_sequence),
             direction=direction, mode_id=mode_id, loading=loading,
@@ -158,33 +155,14 @@ class AdapterEvaluator:
 
     def compose_gsnr(self, oms_sequence, direction, mode_id, slot):
         """Composed GSNR (dB) for one direction at grid *slot*, or `None` when
-        composition is unavailable or unsafe. Returning `None` is always
-        correct -- the caller (`_composed_worse_direction`) falls through to an
-        exact propagation, which is today's behaviour.
+        composition is unavailable or unsafe. Returning `None` is always correct: the
+        caller (`_composed_worse_direction`) then propagates exactly.
 
-        *oms_sequence* is always the FORWARD-defined sequence (mirrors
-        `compute_qot`'s own contract: one `oms_sequence` argument, `direction`
-        picks the leg). Under BACKWARD, the REVERSE OMS chain (S4-2/S4-3) is
-        walked to look up per-OMS increments -- `seq`, never the forward chain
-        read in reverse order, which would silently sum the WRONG (forward)
-        amp chain's noise for a backward query. `endpoint_noise_lin`, however,
-        is called with the ORIGINAL *oms_sequence* + *direction*, NOT `seq`:
-        `endpoint_noise_lin`'s own `_terminal_roadm_ids` helper does its OWN
-        BACKWARD resolution internally, so it needs the original, not the
-        pre-reversed, sequence as input. Passing `seq` instead would happen to
-        produce the SAME numeric endpoint term either way -- the terminal-ROADM
-        sum is order-independent over the unordered {add, drop} pair
-        (`composition.py`'s `for rid in (add_id, drop_id): penalties += ...`),
-        and `reverse_oms_sequence` is a true involution, so double-reversing
-        recovers the same unordered pair with the add/drop labels merely
-        swapped, which the sum doesn't distinguish -- so this is NOT a
-        numeric-correctness requirement. It is chosen because it (a) mirrors
-        `adapter._propagate_loading`'s own capture path exactly, which calls
-        `endpoint_noise_lin` with its own `oms_sequence` parameter, never its
-        locally-resolved `rev_seq`, and (b) avoids a second, redundant
-        `reverse_oms_sequence` call that would double the surface for hitting
-        that function's `ValueError` on a topology with ambiguous
-        parallel-route pairing on the reverse chain's own siblings."""
+        *oms_sequence* is always the FORWARD sequence, as for `compute_qot`;
+        *direction* picks the leg. Under BACKWARD the increments are looked up along
+        the REVERSE OMS chain (`seq`): reading the forward chain in reverse order would
+        silently sum the wrong amplifiers' noise. `endpoint_noise_lin` resolves the
+        direction itself, so it gets the original sequence, not `seq`."""
         if self._increments is None:
             return None
         seq = oms_sequence
@@ -279,12 +257,9 @@ class AllocationResult:
     status: SolverStatus
     placements: Tuple[AllocationPlacement, ...] = ()
     unplaced: Tuple[Tuple[str, str], ...] = ()     # (demand_id, reason)
-    # Task A6: objective.verify_and_reseed's post-accept exact-vs-composed
-    # watchdog findings, collected across every demand's accepted placement(s)
-    # in _pack. Typed (never silently dropped -- CLAUDE.md's "all tool
-    # results are structured" rule), almost always empty: it only carries an
-    # entry when a composed run's measured error exceeds
-    # composition.COMPOSITION_ERROR_BOUND_DB.
+    # What objective.verify_and_reseed found when it propagated the accepted estimates
+    # exactly: an estimate off by more than composition.COMPOSITION_ERROR_BOUND_DB, or a
+    # lightpath whose exact margin is negative. Almost always empty.
     violations: Tuple[Violation, ...] = ()
 
 
@@ -366,8 +341,8 @@ def _best_feasible_mode(
 
     Prefers COMPOSITION (summing cached per-OMS 1/gsnr_lin increments) over
     propagation when every gate below is satisfied, because propagation dominates
-    this workload: ~16 propagations per service at ~41 ms each, 75% of a cold
-    restoration loop (docs/2026-08-20-allocation-qot-performance-findings.md).
+    this workload: ~16 propagations per service at ~41 ms each, 75% of a restoration
+    loop that starts with empty caches (measured).
     Composition is optimistic by a MEASURED bound, and `model.design_margin_db`
     is what makes selecting from it safe -- see composition.COMPOSITION_ERROR_BOUND_DB.
 
@@ -378,17 +353,12 @@ def _best_feasible_mode(
       * the path is longer than the range the error bound was measured over,
       * a leg has no paired reverse OMS,
       * `qot` has no `compose_gsnr` at all (every test fake).
-    Each of those returns today's exact answer, so the fall-through path is never
-    a behaviour change.
 
-    Returns `(mode_or_None, gsnr, composed: bool)` -- the 3rd element is True
-    iff `gsnr` came from `_composed_worse_direction` (never a partial mix of
-    composed-and-exact; that helper itself only returns non-None when BOTH
-    directions composed cleanly). Callers that mint a `NewLightpathRun`
-    (multilayer_graph.place_demands) thread this straight into
-    `NewLightpathRun.gsnr_estimated` (Task A6), which `objective.
-    verify_and_reseed` later reads to decide whether a run needs an exact
-    re-propagation before it is trusted for the stored/persisted margin."""
+    Returns `(mode_or_None, gsnr, composed: bool)`. `composed` is True iff `gsnr` was
+    estimated, in which case both directions were (never a mix of estimated and exact).
+    `multilayer_graph.place_demands` passes it on as `NewLightpathRun.gsnr_estimated`,
+    from which `objective.verify_and_reseed` knows which runs to propagate exactly
+    before their margin is stored."""
     best = None
     for ref in model.modes.signals():
         probing = None if loading is None else LoadingState(
@@ -421,9 +391,8 @@ def _assign_on_route(
         return None
     loading = _build_loading(grid, state, route.oms_sequence, slot, ref_mode_id,
                              fill_policy)
-    # solve_rsa's flat SpectrumAssignment has no gsnr_estimated field (only
-    # NewLightpathRun, solve_allocation's shape, does -- see Task A6) --
-    # composed-vs-exact is discarded here, not threaded anywhere.
+    # SpectrumAssignment has no field for "estimated or exact", so solve_rsa's callers
+    # cannot tell; NewLightpathRun.gsnr_estimated is solve_allocation's equivalent.
     mode, gsnr, _composed = _best_feasible_mode(
         model, qot, route.oms_sequence, loading)
     if mode is None:
@@ -687,32 +656,18 @@ def _pack(    model: NetworkModel, qot: QotEvaluator, demands: Sequence[dict],
     placements: List[AllocationPlacement] = []
     unplaced: List[Tuple[str, str]] = []
     degraded = False        # some placed leg carries less than its demand
-    # Task A6: composition-error watchdog findings from verify_and_reseed,
-    # collected across every demand's accepted placement -- see AllocationResult
-    # .violations' docstring.
+    # See AllocationResult.violations.
     verify_violations: List[Violation] = []
-    # The recorded quality of every lightpath there before, then every
-    # (lp_id, QoTState) seeded across the WHOLE run (all demands, both legs). Task 4's cross-lightpath QoT invalidation (any lightpath sharing
-    # an OMS with a newly-provisioned one has its QoT wiped) can fire on a
-    # LATER provisioning call and wipe an EARLIER call's just-seeded QoT --
-    # within one apply_candidate/provision_new_runs call (multiple new runs in
-    # one placement; now self-corrected before either function returns -- see
-    # objective.py), across the working/protection legs of one protected
-    # demand, or across different demands in this loop (Task 6's ACTUAL-policy
-    # fix makes co-located sibling lightpaths on one OMS a common, correctly-
-    # preferred outcome). apply_candidate/provision_new_runs only correct
-    # THEIR OWN seeds before returning; a LATER demand in this loop can still
-    # wipe an EARLIER demand's lightpath. Left uncorrected until the very end,
-    # that earlier lightpath reads as cap=0 to _residual_gbps (multilayer_graph)
-    # for every demand routed in between, so a later demand that could have
-    # groomed onto it instead lights a redundant new lightpath -- a real,
-    # wrong placement decision, not just a stale QoT reading. So the
-    # corrective re-seed pass below runs at the END OF EACH iteration (not
-    # just once after the whole loop), making every already-placed
-    # lightpath's QoT correct BEFORE the next demand's routing decision is
-    # made. Accumulating into the same running list and re-applying it in
-    # full each time is safe and idempotent (every entry's state is already
-    # the known-correct value). The loop-end pass is a harmless safety net.
+    # The recorded quality of every lightpath there before, then every (lp_id, QoTState)
+    # seeded in the whole run (all demands, both legs). Lighting a lightpath clears the
+    # recorded QoT of every lightpath sharing an OMS with it, so a later demand, or the
+    # protection leg of the same demand, wipes values seeded earlier. A wiped lightpath
+    # reads as zero residual capacity (multilayer_graph._residual_gbps), and the next
+    # demand would light a new lightpath instead of grooming onto it: a wrong placement,
+    # not just a missing number. So the whole list is written back at the end of EACH
+    # iteration, before the next demand is routed. apply_candidate/provision_new_runs
+    # repair only what they seeded themselves. Writing it all back is safe to repeat:
+    # every entry is the value the lightpath was accepted or verified at.
     all_seeded: List[Tuple[str, QoTState]] = list(
         _objective._snapshot_lightpath_qot(work).items())
 
@@ -735,12 +690,9 @@ def _pack(    model: NetworkModel, qot: QotEvaluator, demands: Sequence[dict],
                       dst_router=site_to_router[dst], demand_gbps=gbps,
                       working_path=())
 
-        # Rebuilt every iteration, not hoisted above the loop: `work`'s loading
-        # changes each time a demand is placed (a new lightpath lit or a
-        # survivor's residual consumed), so a stale graph built before this
-        # demand would route against yesterday's spectrum/grooming state. One
-        # grid instance is threaded through both calls (S7-12 fix) so the graph
-        # build and the placement probe never desync on grid choice.
+        # One grid for the graph build and the placement probe, so that they cannot
+        # disagree on the slots. The graph itself is rebuilt every iteration: each placed
+        # demand changes the free spectrum and the residual capacity.
         grid = SpectrumGrid.default()
 
         # Filter grooming targets by the demand's own size: a Placement is one route, so
@@ -776,10 +728,9 @@ def _pack(    model: NetworkModel, qot: QotEvaluator, demands: Sequence[dict],
             if not _inv_ok(inv, need):
                 unplaced.append((did, "insufficient transponders"))
                 continue
-            # Only now register the Service on `work` -- routing, disjoint-pair,
-            # and inventory checks have all passed, so apply_candidate/
-            # provision_new_runs (which reroute by service_id and require the
-            # service already present) have something to find.
+            # Register the Service only now that the routing, disjoint-pair and
+            # inventory checks have passed: a demand that fails one must leave nothing
+            # behind. apply_candidate and the reroute below need it to be there.
             try:
                 work.add_service(svc)
             except ValueError:
@@ -800,25 +751,15 @@ def _pack(    model: NetworkModel, qot: QotEvaluator, demands: Sequence[dict],
             # correctly before the NEXT demand routes -- see all_seeded's comment.
             for lp_id, state in all_seeded:
                 work.set_qot_state(lp_id, state)
-            # Task A6: exact verify pass + composition-error watchdog on THIS
-            # demand's just-accepted working/protection runs -- deliberately
-            # placed AFTER the corrective re-seed loop above, not before: that
-            # loop blindly replays all_seeded's (still-COMPOSED) values, so a
-            # verify call made before it would have its exact correction
-            # immediately clobbered back to the composed one. Only runs whose
-            # NewLightpathRun.gsnr_estimated is True cost a propagation here
-            # (see verify_and_reseed's docstring); most placements are exact
-            # already and this is a no-op scan.
+            # Propagate this demand's estimated runs exactly (runs already exact cost
+            # nothing). It must come AFTER the loop above, which writes back the
+            # estimated values and would undo the correction.
             verify_violations.extend(
                 _objective.verify_and_reseed(work, qot, seeded_working, pair.working))
             verify_violations.extend(
                 _objective.verify_and_reseed(work, qot, seeded_protection, pair.protection))
-            # Refresh THIS iteration's own all_seeded entries with whatever
-            # verify_and_reseed just wrote (exact-corrected where estimated,
-            # unchanged otherwise), so a LATER demand's corrective re-seed loop
-            # (which blindly replays all_seeded) propagates the EXACT value
-            # forward instead of reverting to the stale composed one it would
-            # otherwise still hold.
+            # Keep the exact values in all_seeded, or the next demand's write-back would
+            # restore the estimates.
             for i in range(new_entries_start, len(all_seeded)):
                 lp_id, _stale_state = all_seeded[i]
                 all_seeded[i] = (lp_id, work.get_qot_state(lp_id))
@@ -859,15 +800,12 @@ def _pack(    model: NetworkModel, qot: QotEvaluator, demands: Sequence[dict],
             seeded_pick = _objective.apply_candidate(work, pick, svc)    # provision+seed+reroute
             new_entries_start = len(all_seeded)
             all_seeded.extend(seeded_pick)
-            # Per-iteration corrective re-seed -- see the protected branch above
-            # and all_seeded's comment: this demand's lightpath(s) must already
-            # read correct QoT before the NEXT demand's routing decision is made,
-            # not just at the very end of the whole loop.
+            # Write back what this demand's provisioning wiped, before the next demand
+            # is routed -- see all_seeded's comment.
             for lp_id, state in all_seeded:
                 work.set_qot_state(lp_id, state)
-            # Task A6: exact verify pass + watchdog -- see the protected branch
-            # above for why this runs AFTER the corrective re-seed loop and why
-            # all_seeded's own entries are refreshed afterward.
+            # As in the protected branch: verify after the write-back, then keep the
+            # exact values in all_seeded.
             verify_violations.extend(
                 _objective.verify_and_reseed(work, qot, seeded_pick, pick))
             for i in range(new_entries_start, len(all_seeded)):
@@ -882,11 +820,8 @@ def _pack(    model: NetworkModel, qot: QotEvaluator, demands: Sequence[dict],
                 new_lightpaths=pick.new_lightpaths,
                 restored_gbps=restored, shortfall_gbps=shortfall))
 
-    # Final corrective re-seed: a safety net, now largely redundant with the
-    # per-iteration re-seed above (each iteration already leaves every
-    # lightpath seeded so far correct). Kept as a cheap, unconditionally-
-    # correct last write in case a future change adds a seeding path that
-    # doesn't route through the per-iteration pass.
+    # A safety net: every iteration has already done this. It costs little and stays
+    # correct if a seeding path is ever added that skips the per-iteration write-back.
     for lp_id, state in all_seeded:
         work.set_qot_state(lp_id, state)
 

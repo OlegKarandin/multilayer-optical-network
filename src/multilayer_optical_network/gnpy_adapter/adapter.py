@@ -152,7 +152,7 @@ def _roadm_successor(network, node):
 
     A path's terminal OMS ends at its last amplifier; the physically adjacent
     drop ROADM is that amplifier's Roadm successor. It is nobody's OMS chain[0],
-    so callers must append it explicitly to apply its drop-side penalty (S4-4).
+    so callers must append it explicitly to apply its drop-side penalty.
     """
     from gnpy.core.elements import Roadm as _GnpyRoadm
     for x in network.successors(node):
@@ -228,8 +228,8 @@ def _path_physical_fingerprint(
     parts: list = []
     for oms_id in seq:
         parts.extend(_oms_fingerprint_parts(model, oms_id))
-    # S4-4 terminal drop ROADM (appended in compute_qot; embedded so a differing
-    # drop ROADM keys distinctly).
+    # The terminal drop ROADM is in no OMS's elements (compute_qot appends it), so it
+    # is added to the key here.
     if seq:
         drop_id = f"roadm_{model.get_oms(seq[-1]).dst_node_id}"
         if drop_id in model._roadms:
@@ -246,7 +246,7 @@ def _cache_key(
     mode + probe frequency — every input that determines the returned GSNR.
 
     Includes ``model.design_margin_db``: the cached value is a whole ``QoTState``
-    whose ``margin_db`` now depends on it, so omitting it would return a
+    whose ``margin_db`` depends on it, so omitting it would return a
     confident wrong margin for a model with a different design margin."""
     return (
         tuple(oms_sequence),
@@ -296,8 +296,7 @@ def _propagate_loading(
     ``1/gsnr_lin`` at each OMS boundary (the composition capture path — see
     ``gnpy_adapter/composition.py``) and computes the analytic endpoint term,
     populating ``_PropResult.oms_increments``/``endpoint_lin``. False (the
-    default) leaves both ``{}`` and costs nothing extra — every existing caller
-    is unaffected."""
+    default) leaves both ``{}`` and costs nothing extra."""
     # ------------------------------------------------------------------ setup
     from .synthesize import build_gnpy_network, gnpy_design_network
     if topo_path is not None or eqpt_path is not None:
@@ -310,7 +309,7 @@ def _propagate_loading(
     # BACKWARD walks the physically separate reverse OMS chain (its own amps and
     # ROADM add-side penalty) in natural travel order — never a reversed forward
     # element list, which would walk the *forward* fiber's amps in reverse and
-    # silently discard asymmetric per-direction degradation (S4-2/S4-3).
+    # silently discard asymmetric per-direction degradation.
     if direction == Direction.BACKWARD:
         rev_seq = reverse_oms_sequence(model, oms_sequence)
         if rev_seq is None:
@@ -326,7 +325,7 @@ def _propagate_loading(
 
     elements = _path_elements(network, uids)
 
-    # S4-4: the terminal drop ROADM is nobody's OMS chain[0], so it is never in
+    # The terminal drop ROADM is nobody's OMS chain[0], so it is never in
     # the resolved element list. Append it (the last element's Roadm successor)
     # so its drop-side add_drop_osnr penalty is applied — forward and backward.
     drop_roadm = _roadm_successor(network, elements[-1]) if elements else None
@@ -472,21 +471,17 @@ def _propagate_loading(
 
 def _apply_penalties(si, idx, uids_list, elements, roadm_propagated, baud_rate,
                      gsnr_db, osnr_db) -> tuple[float, float]:
-    """Apply add_drop_osnr (terminal ROADMs only, half-budget corrected) +
-    tx_osnr (per carrier idx), normalised from 12.5 GHz to baud_rate via gnpy's
-    snr_sum. Mirrors the block formerly inline in compute_qot.
+    """Apply add_drop_osnr (terminal ROADMs only, one side of it) + tx_osnr (per
+    carrier idx), normalised from 12.5 GHz to baud_rate via gnpy's snr_sum.
 
     gnpy's `add_drop_osnr` is the COMBINED add+drop noise budget for a full
     add+drop cycle. A TERMINAL ROADM (the first or last propagated element on
     the path) incurs only one side of that (either the add or the drop, never
-    both), so its actual contribution is `add_drop_osnr + 10*log10(2)` dB
-    (one-sided is better than the combined figure). An EXPRESS (interior,
-    pass-through) ROADM incurs no add/drop penalty at all -- it neither adds
-    nor drops the signal. The previous version charged the bare add_drop_osnr
-    on EVERY propagated ROADM regardless of position, making margin
-    systematically pessimistic and hop-count-dependent (verified against real
-    gnpy's own get_impairment to 4 decimal places: 33.0 + 10*log10(2) =
-    36.0103, gnpy's exact returned value for a one-sided terminal ROADM)."""
+    both), so its actual contribution is `add_drop_osnr + 10*log10(2)` dB:
+    33.0 + 3.0103 = 36.0103, which is what gnpy's own get_impairment returns for a
+    one-sided terminal ROADM. An EXPRESS (interior, pass-through) ROADM incurs no
+    add/drop penalty at all: it neither adds nor drops the signal. Charging it would
+    make the margin too low, and more so with every hop."""
     # gnpy does not apply add_drop_osnr or tx_osnr to si.ase during bare element propagation;
     # they are metadata consumed only by request.py's Transceiver.update_snr(). We apply them
     # here using gnpy's own snr_sum, which normalises each penalty from 12.5 GHz to baud_rate.
@@ -537,8 +532,8 @@ def compute_qot(
     oms_sequence:
         Ordered OMS ids that define the end-to-end optical path.
     direction:
-        ``FORWARD`` or ``BACKWARD``.  When ``BACKWARD``, the element order is
-        reversed so per-direction asymmetric degradation can be evaluated.
+        ``FORWARD`` or ``BACKWARD``.  ``BACKWARD`` walks the paired return lines,
+        which have their own amplifiers and fibers, in travel order.
     mode_id:
         Transceiver mode for the probe channel.
     loading:
@@ -581,8 +576,8 @@ def compute_qot(
     # ------------------------------------------------------------------ probe channel
     # Prefer selecting the probe by frequency: in a WDM load with several
     # same-mode channels, mode_id alone is ambiguous and every same-mode
-    # lightpath would be evaluated at the first match's frequency (S4-5). Fall
-    # back to mode_id only when no frequency is given (single-channel/legacy).
+    # lightpath would be evaluated at the first match's frequency. Fall
+    # back to mode_id only when no frequency is given.
     if center_freq_hz is not None:
         probe = next(
             (c for c in loading.channels if c.center_freq_hz == center_freq_hz), None
@@ -629,8 +624,8 @@ def compute_qot(
 
     # ------------------------------------------------------------------ limiting element
     # The limiting element is the one with the most negative *finite* GSNR delta —
-    # the largest real degradation along the chain. Non-finite deltas are excluded
-    # (S4-7/A5): the first noise-introducing element (booster) transitions the
+    # the largest real degradation along the chain. Non-finite deltas are excluded:
+    # the first noise-introducing element (booster) transitions the
     # probe from the noise-free +inf regime to a finite GSNR, giving a spurious
     # ``finite - inf = -inf`` delta that would otherwise always win this min and
     # make the diagnostic meaningless. Elements before any noise (+inf → +inf give
@@ -669,52 +664,24 @@ def _resolve_unpropagated_path(
     loading_for_gnpy: LoadingState,
     mode,
 ):
-    """Build a FRESH gnpy network from *model* and resolve *oms_sequence* to the
-    ordered (uid, element) list plus the launch-primed SI, WITHOUT running the
-    per-element propagation loop.
+    """Build the GNPy network of *model* and resolve *oms_sequence* to the ordered
+    (uid, element) list plus the launch-primed SI, WITHOUT running the per-element
+    propagation loop.
 
-    Deliberately a standalone duplicate of ``_propagate_loading``'s setup half
-    (path/ROADM/drop-ROADM resolution, SI construction, launch-transceiver feed)
-    rather than a shared refactor of it: this function backs
-    ``isolate_element_contribution`` (Task 14's hybrid-swap sensitivity trace),
-    and ``compute_qot``/``harvest_qot`` must keep their existing behavior for
-    their many other callers untouched.
+    Repeats the setup half of ``_propagate_loading`` (path, drop ROADM, SI, launch
+    transceiver) for ``isolate_element_contribution``, which needs the elements of two
+    models side by side. A change to the setup there belongs here too.
 
-    NOTE this does NOT always build brand-new gnpy element instances.
-    ``build_gnpy_network`` (``synthesize.py``) caches the synthesized network
-    per ``OpticalNetworkModel`` instance in a ``WeakKeyDictionary``; on a cache hit it
-    returns the SAME ``network`` object and SAME element instances as a prior
-    call for that model. What actually makes reusing those objects safe across
-    calls is narrower and more specific than "always fresh": on a cache HIT,
-    ``build_gnpy_network`` calls ``_restore_design_gains`` before returning,
-    which resets ``Edfa.effective_gain`` back to its design-time value; on a
-    cache MISS it builds a brand-new network and runs ``gnpy_design_network``
-    on it instead, which reaches the same design-time operating point by
-    construction (there is nothing propagated yet to restore from). Either
-    way — restored on a hit, freshly designed on a miss — the returned EDFAs
-    are at their design-time operating point. A grep of
-    ``gnpy/core/elements.py`` for self-referential ``self.*`` writes in the
-    ``__call__``/``propagate``/``interpol_params`` methods turns up exactly
-    one accumulating (as opposed to overwriting) statement:
-    ``elements.py``'s ``self.effective_gain = min(self.effective_gain, ...)`` on
-    the EDFA saturation path. Every other ``self.*`` write in those methods is a
-    pure overwrite derived from the current ``SpectralInformation``, not an
-    accumulation. So the real invariant that keeps two different histories from
-    desyncing when objects ARE reused is "gains are at their design-time value
-    at the start of every ``build_gnpy_network`` call (via restore-on-hit or
-    fresh-design-on-miss), and no other element state accumulates across
-    calls" — not "elements are always freshly built".
+    The elements are NOT always new objects: ``build_gnpy_network`` returns the same
+    ones to every model with the same physical layer. Reusing them is safe because
+    propagation accumulates only one thing in them, ``Edfa.effective_gain``
+    (``min(self.effective_gain, ...)`` on saturation; every other ``self.*`` write in
+    ``gnpy/core/elements.py`` is derived anew from the current SI), and
+    ``build_gnpy_network`` sets that back to its design value on every call.
 
-    Separately, ``SpectralInformation.__call__`` implementations do NOT
-    uniformly mutate the SI object in place. ``Fiber``/``Roadm``/``Fused``/
-    ``Transceiver.__call__`` all call ``self.propagate(spectral_info)`` and
-    return the SAME object, mutated via property setters. ``Edfa.__call__``
-    does not: it does
-    ``spectral_info = demuxed_spectral_information(spectral_info, band)`` and
-    returns a genuinely NEW object. This is harmless for the loop above (it
-    always does ``si = el(si)``, so both same-object-mutated and
-    new-object-returned cases work), but the SI contract is per-element-type,
-    not a blanket in-place guarantee.
+    Elements differ in how they treat the SI: ``Fiber``, ``Roadm``, ``Fused`` and
+    ``Transceiver`` change it in place and return the same object, ``Edfa`` returns a
+    new one. Always continue with the returned object (``si = el(si)``).
     """
     from .synthesize import build_gnpy_network
     eqpt, network = build_gnpy_network(model)
@@ -734,7 +701,7 @@ def _resolve_unpropagated_path(
 
     elements = _path_elements(network, uids)
 
-    # S4-4: append the terminal drop ROADM, exactly as _propagate_loading does.
+    # Append the terminal drop ROADM, exactly as _propagate_loading does.
     drop_roadm = _roadm_successor(network, elements[-1]) if elements else None
     if drop_roadm is not None and drop_roadm.uid not in uids:
         uids = uids + (drop_roadm.uid,)
@@ -764,7 +731,7 @@ def isolate_element_contribution(
     center_freq_hz: Optional[float] = None,
 ) -> ElementSnapshot:
     """Isolate one element's OWN marginal GSNR contribution, free of downstream
-    leakage, via a hybrid-propagation swap (Task 14).
+    leakage, via a hybrid-propagation swap.
 
     ``whatif_sensitivity`` diffs two branches' full propagations element by
     element. Even though each element's stored ``gsnr_delta_db`` is already a
@@ -772,9 +739,9 @@ def isolate_element_contribution(
     at that element -- which is the product of everything propagated upstream.
     So a perturbation at one element echoes as a smaller, spurious delta at
     every element downstream of it, even when those elements' own physical
-    parameters are identical in both branches (confirmed empirically: a +4 dB
-    NF bump on the first amp of a 10-span OMS shows -1.53 dB at that amp, but
-    also +0.29 dB / +0.19 dB / ... at untouched downstream amps).
+    parameters are identical in both branches (measured: a +4 dB NF bump on the
+    first amp of a 10-span OMS shows -1.53 dB at that amp, but also +0.29 dB /
+    +0.19 dB / ... at untouched downstream amps).
 
     This function answers a narrower question: "if ONLY this element's own
     parameters had model_b's values, holding every upstream element's own
@@ -902,7 +869,7 @@ def harvest_cache_key(
     backward request for one lightpath, which halves the propagation count.
 
     Includes ``model.design_margin_db``: the cached value is a whole ``QoTState``
-    vector whose ``margin_db`` now depends on it, so omitting it would return a
+    vector whose ``margin_db`` depends on it, so omitting it would return a
     confident wrong margin for a model with a different design margin."""
     return (mode_id, _path_physical_fingerprint(model, oms_sequence, direction),
             model.design_margin_db)
@@ -936,8 +903,7 @@ def harvest_qot(
     ``gnpy_adapter/composition.py``), as ``(vec, increments)`` instead of the
     bare ``vec`` — the composition capture path
     (``model.allocation.AdapterEvaluator.__call__``) is the only caller that
-    passes this. False (the default) preserves today's bare-dict return for
-    every existing caller unchanged."""
+    passes this."""
     from ..model.spectrum import SpectrumGrid
 
     grid = SpectrumGrid.default()
@@ -1085,61 +1051,36 @@ def recompute_qot_under_loading(
 ) -> dict[str, Tuple[QoTState, str]]:
     """Compute gated QoT for every lightpath in model under *loading*.
 
-    `only_missing=True` skips the real GNPy propagation (the expensive part —
-    everything else in this function, including the failed-asset sentinel
-    branch, is cheap bit arithmetic) for any lightpath that already has a
-    stored QoTState. This is ONLY safe when *loading* is `loading_from_model
-    (model)` -- i.e. the caller wants "resync whatever the model's own
-    invalidation (add_lightpath/remove_lightpath's `_invalidate_qot_sharing_
-    oms`, apply_nf_delta/apply_loss_delta's span-scoped clear) has marked stale,"
-    not "recompute everything fresh under a hypothetical/constructed loading
-    that may not match what a present QoTState was computed under." A present
-    entry is trusted verbatim; it is never revalidated against *loading*.
-    Default False preserves the original always-recompute-everything contract
-    for what-if/hypothetical-loading callers, where a present entry proves
-    nothing about validity under a NEW constructed loading.
+    `only_missing=True` skips the GNPy propagation (the expensive part) for any
+    lightpath that already has a stored QoTState. This is ONLY safe when *loading* is
+    `loading_from_model(model)`: it recomputes what the model's own mutators marked
+    stale by clearing it (a lightpath added or removed on a shared OMS, a degraded amp
+    or fiber). A present entry is trusted, never checked against *loading*, so it
+    proves nothing under a constructed loading; that is why the default is to
+    recompute everything.
 
-    *loading* is honored verbatim (CLAUDE.md's adapter contract: a loading state
-    is a first-class input, not "the current network") — including channels that
-    are not, and never were, provisioned. That is what makes a make-before-break
-    overlap (old ∪ new, both lit on a shared span, *before* either is committed)
-    evaluable without provisioning the new channel first.
+    *loading* is used as given and may hold channels that were never provisioned.
+    That is what makes a make-before-break overlap (old ∪ new, both lit on a shared
+    span, *before* either is committed) evaluable without provisioning the new channel.
 
-    Each lightpath's interferer comb is built from *its own* OMS occupancy (the
-    per-OMS spectrum bitmask) for the portion of *loading* that traces back to a
-    channel already committed elsewhere in the model — that restriction is what
-    keeps a committed channel on a physically disjoint fiber from being counted
-    as an interferer (NLI over-count) or duplicated as a same-frequency carrier
-    (malformed NLI) via ordinary cross-fiber wavelength reuse — S4-6/S8-5,
-    unchanged by this fix. A slot in *loading* that is NOT explained by any
-    committed lightpath anywhere in the model — i.e. not corroborated by
-    anything currently committed — has no known OMS to restrict it to (a bare
-    Channel carries a center frequency, not a path), so it is added to *every*
-    lightpath's interferer comb: the caller constructed this loading set
-    deliberately, and CLAUDE.md's contract is to trust it, not to silently drop
-    the part the model can't corroborate. (Internal callers that need a new
-    channel scoped to one specific OMS provision it onto a clone first, so it
-    becomes a committed, properly-scoped channel — see loading_from_model.) Use
-    `unattributed_channel_freqs_hz` to see which frequencies (if any) triggered
-    this broadcast for a given call.
+    Each lightpath's interferers are taken from the channels of *loading* in two ways:
 
-    KNOWN LIMITATION — same-frequency reroute / make-before-break is NOT
-    resolved by this function when the new channel's frequency coincides with
-    a channel still committed elsewhere in the model. Concretely: an old
-    lightpath occupies frequency F on OMS-A; the caller's *loading* includes F
-    meaning "a new, not-yet-provisioned channel at F on OMS-B" (a different
-    fiber). Because F is still in `known` (the old lightpath on OMS-A hasn't
-    been torn down), that slot is classified as "committed, scope to its real
-    OMS" (OMS-A) rather than "uncommitted, broadcast everywhere" — so OMS-B's
-    lightpaths never see it at all. This is silent: no error, no signal, just
-    a QoT result that doesn't include the intended new channel. It cannot be
-    resolved in general without adding OMS/path information to
-    `Channel`/`LoadingState` (out of scope here) — a bare frequency cannot
-    distinguish "legitimately reused where it already is" from "meant to move
-    somewhere new that happens to share a frequency". For that specific case
-    today, callers should use `compute_qot` on the new lightpath's own intended
-    path instead, which (per the exact per-path channel comb fix) validates and
-    honors an exact per-path channel comb with no such ambiguity.
+    - A slot used by some committed lightpath counts only on the OMS where that
+      lightpath runs. Wavelengths are reused on separate fibers, so counting every
+      channel everywhere would add interferers that are not there, or put two carriers
+      on one frequency.
+    - A slot that no committed lightpath uses has no known OMS (a Channel carries a
+      frequency, not a path), so it counts for *every* lightpath: the caller put it
+      there on purpose and it must not be dropped silently.
+      `unattributed_channel_freqs_hz` lists these frequencies. To limit a new channel
+      to one OMS, provision it on a clone first.
+
+    KNOWN LIMITATION: a planned channel at a frequency that a committed lightpath uses
+    elsewhere is missed, without an error. Example: an old lightpath has frequency F on
+    OMS-A, and the caller adds F meaning a new channel on OMS-B. F counts as the old
+    lightpath's, so the lightpaths on OMS-B never see the new one. A bare frequency
+    cannot tell "reused where it already is" from "meant to move". In that case, call
+    `compute_qot` on the new lightpath's own path, which takes an exact channel set.
 
     Writes QoTState on the model and returns {lp_id: (QoTState, result_id)}.
     """
@@ -1147,7 +1088,7 @@ def recompute_qot_under_loading(
 
     grid = SpectrumGrid.default()
     signals = _signals_lit(model, grid)
-    # S8-1: a lightpath crossing a failed asset stays down. Recompute must NOT
+    # A lightpath crossing a failed asset stays down. Recompute must NOT
     # overwrite inject_failure's -inf sentinel with a feasible GSNR (synthesis
     # ignores _failed_assets, so the cut fiber still propagates a signal). Re-apply
     # the sentinel using the same footprint predicate inject_failure uses.
@@ -1180,20 +1121,18 @@ def recompute_qot_under_loading(
                 results[lp.id] = (sentinel, rid)
                 continue
         if only_missing:
-            # The failed-crossing check above already ran unconditionally for
-            # THIS lightpath (mark_failed/clear_failed never invalidate
-            # _qot_state -- S8-1's sentinel re-derivation is what keeps a
-            # newly-failed crossing correct, and it must not be skipped here).
-            # Past that point, an already-present entry was left alone by
-            # every mutator's own invalidation (or never touched by one), so
-            # it is still valid under the model's current committed state.
+            # The check for failed assets above must run for every lightpath, also one
+            # with a stored state: mark_failed leaves the stored QoT as it is, so a
+            # lightpath that has just failed still carries its old, feasible value.
+            # Past that check a stored entry is valid, because every mutator clears
+            # what it makes stale.
             try:
                 model.get_qot_state(lp.id)
                 continue
             except LookupError:
                 pass
         probe_slot = grid.slot_of(lp.center_freq_hz)
-        # Committed channels on lp's own OMS (unchanged, fiber-scoped) OR'd with
+        # Committed channels on lp's own OMS (fiber-scoped) plus
         # lit-but-uncommitted slots (additive, unscoped — see docstring).
         # A slot lit by different lightpaths along the way counts as the noisier one.
         on_path: dict = {}

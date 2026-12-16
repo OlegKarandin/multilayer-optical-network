@@ -2,11 +2,11 @@
 """Per-service restoration: enumerate recovery candidates over survivors.
 
 Read-only. Prunes the layered graph by an avoid-set (failed assets / SRLGs / risk
-groups — srlgs and risk_groups are distinct namespaces, S6-7 fix), harvests
+groups; srlgs and risk_groups are distinct namespaces), harvests
 k-best placements over the groom_or_new frontier plus a
 new_only fallback, and returns typed candidates (lever ip_reroute / optical_reroute
-/ hybrid) with restored/shortfall capacity. Execution (validate_plan/commit_plan/
-provision_lightpath) is Phase 7; this tool only enumerates.
+/ hybrid) with restored/shortfall capacity. Carrying one out is the job of
+validate_plan/commit_plan.
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ class RestorationResult:
     protection_pending: bool = False        # True: svc had a protection_path before
                                              # the failure, and every candidate here
                                              # restores only the working leg -- caller
-                                             # must separately re-protect (phase 2:
+                                             # must separately re-protect (second step:
                                              # route_service(protected=True) + reroute_
                                              # service(which="protection")) if desired.
 
@@ -54,16 +54,15 @@ def compute_restoration(
     inject_failure's set). `srlgs` matches static SRLG ids, `risk_groups` matches
     dynamic RiskGroup ids only.
 
-    Thin wrapper over route_service's single-candidate (unprotected) menu: the
-    harvest, dedup, and materializability filtering all live there now. Ranking
+    Thin wrapper over route_service's single-candidate (unprotected) menu, which does
+    the harvest, dedup, and materializability filtering. Ranking
     is re-sorted here on (shortfall_gbps, cost_vector["scalar"]) rather than
     route_service's plain scalar order, because restoration must still surface a
     FULLY-restoring candidate ahead of a cheaper-but-partial one.
 
-    Deliberately restores the working leg only (protected=False) -- this is
-    phase 1 of a two-phase restoration workflow: get the service back up fast,
-    then separately decide whether to re-protect it. `protection_pending` on
-    the result flags whether that second phase is needed.
+    Deliberately restores the working leg only (protected=False): get the service
+    back up fast, then decide separately whether to re-protect it.
+    `protection_pending` on the result flags whether that second step is needed.
     """
     svc = model.get_service(service_id)
     rs = route_service(model, qot, service_id, protected=False, avoid=avoid)

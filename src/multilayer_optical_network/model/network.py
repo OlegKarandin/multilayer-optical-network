@@ -176,10 +176,8 @@ class NetworkModel(OpticalNetworkModel):
         for ip in s.protection_path:
             if ip not in self._ip_links and ip not in removed_links:
                 raise ValueError(f"Service {s.id!r}: unknown IP link {ip!r} in protection_path")
-        # S1-8 (creation-time counterpart): the setters already forbid a
-        # non-contiguous path on every later mutation; without this check a
-        # service could be *created* with one and never be re-validated.
-        # Empty paths are legal (a demand not yet routed) and skip the check,
+        # As in the setters: a path that does not connect the service's routers is
+        # refused. Empty paths are legal (a demand not yet routed) and skip the check,
         # matching set_service_working_path/protection_path's own contract.
         if s.working_path and not may_connect(self, s, s.working_path):
             raise ValueError(
@@ -203,7 +201,7 @@ class NetworkModel(OpticalNetworkModel):
     ) -> None:
         """Set the service's intended working path (validated for connectivity only).
 
-        S1-8: this is a statement of INTENT, not a guarantee the path is up. It
+        This is a statement of INTENT, not a guarantee the path is up. It
         deliberately does not check link-up status (margin >= 0) — restoration
         and make-before-break planning must be able to pin a path before its
         lightpaths are provisioned, or while a link is degraded mid-migration.
@@ -256,13 +254,11 @@ class NetworkModel(OpticalNetworkModel):
         0 when margin < 0. Raises LookupError when no QoT has been recorded yet
         (caller must recompute first — see ip_routing.simulate_ip_routing's guard).
 
-        S5-6: QoT is stored as a single QoTState per lightpath (the worse of
-        forward/backward, per gated_qot's min), so a per-direction asymmetric
-        degradation — CLAUDE.md's storm-damages-one-fiber-direction scenario —
-        cannot manifest as a directional IP capacity change; the IP layer is
-        undirected by construction. Documented as a known modeling boundary, not
-        a bug: directional IP capacity would require a QoTState keyed by
-        (lightpath, direction), which no current caller needs.
+        QoT is stored as a single QoTState per lightpath (the worse of
+        forward/backward, per gated_qot's min), so damage to one fiber direction
+        lowers the capacity of both directions of the IP link. A known modelling
+        boundary: capacity per direction would require a QoTState keyed by
+        (lightpath, direction).
         """
         link = self._ip_links[link_id]
         lp = self._lightpaths[link.lightpath_id]

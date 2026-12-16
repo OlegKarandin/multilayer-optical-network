@@ -226,15 +226,14 @@ def _restore_bystander_qot(work, snapshot: Dict[str, QoTState]) -> None:
     Unconditional and idempotent: every snapshotted id is re-applied
     regardless of whether that particular lightpath was actually invalidated
     (a lightpath the candidate never touched gets its unchanged value written
-    back -- a no-op), matching the flat accumulate-then-reseed pattern
-    allocation.py's _pack already uses for cross-demand reseeding. No
-    per-lightpath bookkeeping of "was this one actually wiped" is needed.
+    back -- a no-op), so no bookkeeping of "was this one actually wiped" is
+    needed. allocation.py's _pack does the same across demands.
 
     Why restoring the OLD value is CORRECT for feasibility/capacity, and a
     deliberate, bounded approximation (not exact) for total_margin -- read
     both halves, they are NOT the same claim:
 
-    Every mode in this codebase is accepted under FillPolicy.FULL (a
+    By default a mode is accepted under FillPolicy.FULL (a
     worst-case comb -- every non-probe grid slot treated as occupied
     regardless of real provisioning). FillPolicy's own docstring states the
     governing invariant in full: "By GSNR monotonicity in interferer count, a
@@ -253,24 +252,17 @@ def _restore_bystander_qot(work, snapshot: Dict[str, QoTState]) -> None:
       snapshotted value: FULL acceptance guarantees margin >= 0 under ANY
       lighter real load, so a bystander that was up stays up and one that was
       down stays down -- restoring the old margin's SIGN, and therefore its
-      derived capacity, can never disagree with a real recompute. This is the
-      property the "erasing evidence of congestion" fix actually relies on.
+      derived capacity, can never disagree with a real recompute. That is what
+      keeps a bystander's congestion visible in the score.
     - TOTAL_MARGIN is an optimistic BOUND, not an exact reproduction, when the
       snapshotted value came from an ACTUAL-comb recompute: a genuinely new
       co-OMS channel does lower the bystander's true GSNR by a small amount
-      (one added interferer in a fixed-width comb). The restored value is
-      strictly better than the pre-fix behavior (which effectively scored a
-      wiped bystander's margin as 0, an unbounded error), and the error it
-      does carry is applied identically to every candidate that touches this
-      bystander, so relative ranking between such candidates is undistorted;
-      it is not zero error against ground truth.
-
-    FillPolicy.ACTUAL is a caller-settable parameter (see allocation.py,
-    scenario.py) that is never SELECTED by any in-repo call site today; if a
-    caller starts routinely requesting ACTUAL-scored candidates, the
-    total_margin approximation above still applies (it does not depend on
-    which policy scored the CANDIDATE, only on which policy produced the
-    BYSTANDER's snapshotted value) -- no change needed here for that case.
+      (one added interferer in a fixed-width comb). Leaving the bystander wiped
+      would be worse: its margin would count as 0. The error is applied
+      identically to every candidate that touches this bystander, so relative
+      ranking between such candidates is undistorted; it is not zero error
+      against ground truth. It does not depend on the FillPolicy the CANDIDATE
+      was scored under.
     """
     for lp_id, state in snapshot.items():
         work.set_qot_state(lp_id, state)
@@ -318,20 +310,11 @@ def apply_candidate(work, placement, service, *, prefix="cand") -> SeededQoT:
     service's working path onto the placement.
 
     Returns the `(lp_id, QoTState)` pairs seeded for this placement's new runs.
-    A run provisioned earlier in this SAME call can have its just-seeded QoT
-    wiped by a LATER run's provisioning if the two share an OMS (Task 4's
-    cross-lightpath invalidation firing on Task 6's now-common co-located-
-    siblings scenario). This function re-applies every one of ITS OWN seeds in
-    one corrective pass after all of its new runs are provisioned (below),
-    so by the time it returns, every lightpath it just provisioned carries
-    correct QoT -- regardless of how much invalidation churn happened between
-    the individual provisioning calls. That makes the function internally
-    consistent on its own; a caller that provisions MULTIPLE such calls in a
-    loop (allocation.py's _pack, across demands and legs) can still have a
-    LATER call's provisioning wipe an EARLIER call's (already-correct) seed,
-    which is why _pack additionally re-applies every returned seed of its own
-    after each iteration (and once more after the whole loop, as a safety
-    net) -- see _pack's per-iteration re-seed comment."""
+    Lighting a lightpath clears the recorded QoT of every lightpath sharing an OMS
+    with it, so a later run here can wipe what an earlier run was just given. All
+    seeds of this call are therefore written once more at its end. A LATER call can
+    still wipe them: a caller that provisions several placements in a row
+    (allocation.py's _pack) must keep the returned pairs and write them back."""
     _assert_prefix_not_reserved(prefix)
     grid = SpectrumGrid.default()
     site_to_router = {r.site: r.id for r in work.list_routers()}
@@ -366,17 +349,11 @@ def provision_new_runs(work, placement, service, *, prefix) -> Tuple[Tuple[str, 
     """Provision each new run of `placement` as a lightpath + IP link and seed its
     QoT, WITHOUT rerouting any service. Used for a protection leg: a 1:1 idle
     reserve whose transponder/spectrum/margin cost must count but which carries no
-    IP load. Shared by score_pair (which discards both return values -- protection
-    must not be routed while scoring, see score_pair's docstring) and
-    solve_allocation's protected commit (which uses the ip_path to stitch
-    Service.protection_path, and the seed pairs to re-seed after the whole run
-    completes -- see allocation.py's _pack). Returns `(ip_path, seeded)`:
-    `ip_path` is the segments would stitch into, same construction as
-    apply_candidate, including reused legs (previously silently dropped -- a
-    protection leg that grooms onto a survivor lightpath had no IP-link segment
-    tracked at all); `seeded` is the `(lp_id, QoTState)` pairs seeded for this
-    placement's new runs (see apply_candidate's docstring for why a caller
-    provisioning multiple runs must keep and re-apply these)."""
+    IP load. Returns `(ip_path, seeded)`. `ip_path` lists the IP links of the whole leg,
+    including those of reused lightpaths, as in apply_candidate; solve_allocation sets it
+    as Service.protection_path, score_pair ignores it (protection must not carry load
+    while scoring). `seeded` is the `(lp_id, QoTState)` pairs of the new runs; see
+    apply_candidate for why a caller that provisions more must write them back."""
     _assert_prefix_not_reserved(prefix)
     grid = SpectrumGrid.default()
     site_to_router = {r.site: r.id for r in work.list_routers()}
@@ -426,84 +403,36 @@ def _full_comb_loading(grid: SpectrumGrid, probe_slot: int, mode_id: str) -> Loa
 def verify_and_reseed(
     model: NetworkModel, qot, seeded: SeededQoT, placement,
 ) -> Tuple[Violation, ...]:
-    """Exact verify pass + composition-error watchdog on ONE accepted
-    Placement's new lightpath runs (Task A6). For every run whose
-    `gsnr_estimated` is True (its `gsnr_db` came from
-    `allocation._best_feasible_mode` COMPOSING cached per-OMS increments,
-    never propagating -- see `NewLightpathRun.gsnr_estimated`'s docstring):
-    re-propagate GSNR exactly (both directions, worse kept, mirroring
-    `_best_feasible_mode`'s own worse-direction contract and using the
-    IDENTICAL full-comb loading composition was measured against --
-    `_full_comb_loading`), overwrite `model`'s stored `QoTState` for that
-    lightpath with the EXACT value, and emit a typed
-    `ViolationType.COMPOSITION_ERROR` finding for any run whose
-    `|composed - exact|` exceeds `COMPOSITION_ERROR_BOUND_DB`.
+    """Propagate the estimated lightpaths of ONE accepted Placement exactly, store the
+    exact values on `model`, and report what went wrong.
 
-    Independently of that bound check, also emit a typed
-    `ViolationType.MODE_INFEASIBLE` finding (final-review gap fix) whenever the
-    just-reseeded exact `QoTState.mode_feasible` comes back False -- composition
-    is optimistic but bounded (exact <= composed), so the exact margin can go
-    negative even while `|composed - exact|` stays fully inside the bound, which
-    the COMPOSITION_ERROR check alone never catches. Without this, a caller that
-    just received an accepted placement had no typed signal that the lightpath
-    backing it may already be down at capacity 0.
+    For every run whose `gsnr_estimated` is True (its `gsnr_db` was COMPOSED from cached
+    per-OMS increments by `allocation._best_feasible_mode`), the GSNR is propagated in
+    both directions and the worse one kept, under the same full comb the estimate was
+    made for (`_full_comb_loading`). Runs that were propagated when accepted are skipped.
 
-    A run with `gsnr_estimated=False` already carries an exact value from its
-    OWN acceptance-time propagation (composition never got a chance to run --
-    see `_best_feasible_mode`'s fall-through gates); re-propagating it would
-    spend exactly the call composition exists to save, for no correctness
-    gain, so it is skipped entirely (`continue`, no `qot(...)` call at all).
+    Why the exact value must replace the estimate: `QoTState.margin_db` is written to
+    the state file, shown by the read functions and summed into `evaluate_objective`'s
+    `total_margin`, and the estimate is always too high. The chosen mode itself is safe:
+    with `design_margin_db > COMPOSITION_ERROR_BOUND_DB` the exact GSNR still meets the
+    mode's own requirement. It can fall short of the requirement plus the design margin.
 
-    Why re-seed the EXACT value here (not just watch it): `QoTState.margin_db`
-    is persisted in the state file, surfaced through the read tool surface,
-    and summed into `evaluate_objective`'s `total_margin` (see this module's
-    own `evaluate_objective`) -- a composed margin left in place would leak a
-    systematically optimistic number to every one of those downstream
-    consumers. Per spec Section 4.4 / Task A5's own docstring, this pass is
-    NOT required for MODE safety -- `_best_feasible_mode`'s
-    `design_margin_db > COMPOSITION_ERROR_BOUND_DB` gate and Task A4's
-    empirical measurement already prove the SELECTED mode stays feasible even
-    at the worst measured composition error. This pass exists for the three
-    OTHER reasons Task A6's spec section gives: an accurate persisted margin,
-    a continuous watchdog on the bound as topologies change, and refeeding
-    the increment table with fresh (exact) values on the very next harvest.
+    Findings returned:
+      * `COMPOSITION_ERROR` when `|composed - exact|` exceeds
+        `COMPOSITION_ERROR_BOUND_DB`: the bound does not hold on this topology.
+      * `MODE_INFEASIBLE` when the exact margin is negative, so that the lightpath is
+        down at capacity 0. This can happen with an error well inside the bound.
 
-    Parameters: *model* is the clone actually being committed onto
-    (`allocation._pack`'s `work`) -- the exact call site with a real
-    `QotEvaluator` in scope, not a throwaway scoring clone (see the module
-    docstring's placement-of-the-hook note: `apply_candidate`/
-    `provision_new_runs` run once per SCORED CANDIDATE, so verifying there
-    would cost one propagation per candidate rather than per accepted run).
-    *qot* is the same `QotEvaluator` the caller routed the whole solve
-    through (so the exact call still benefits from `cache`/`harvest_cache`
-    memoization across the run, it just cannot reach `compose_gsnr` --
-    `AdapterEvaluator.__call__` never composes, only `compose_gsnr` does).
-    *seeded* is the `(lp_id, QoTState)` sequence `apply_candidate`/
-    `provision_new_runs` returned for *placement* -- both build it with the
-    SAME `enumerate(placement.new_lightpaths)` loop (see their docstrings),
-    so `seeded[i]` and `placement.new_lightpaths[i]` are the same run; zipping
-    them is how this function recovers each run's minted `lp_id` (which
-    `NewLightpathRun` itself does not carry -- it is minted by the provisioner,
-    not the router).
+    *model* is the clone being committed onto (`allocation._pack`'s `work`), not a
+    scoring clone: verifying there would cost propagations for every candidate instead
+    of for the accepted one. *qot* is the evaluator used for the whole solve, so its
+    caches still help; calling it never composes, only `compose_gsnr` does. *seeded* is
+    what `apply_candidate`/`provision_new_runs` returned for *placement*: `seeded[i]`
+    belongs to `placement.new_lightpaths[i]`, which is how a run's `lp_id` is found.
 
-    `Violation` field choices (this call is `_pack`'s post-accept step, not
-    `validate_plan`'s plan-sequence machinery, so the usual
-    `state_index`/`transient` fields don't have a natural multi-state meaning
-    to fall back on here -- documented once, rather than re-derived at every
-    call site):
-      * `state_index=0` -- `verify_and_reseed` runs once per accepted
-        placement, not across a sequence of intermediate plan states, so there
-        is no "which state" question; 0 is the only state that exists here.
-      * `asset_id=lp_id` -- the lightpath actually being verified is the
-        natural "asset" a caller would look up (not the OMS sequence, a
-        composite; not the service id, which can own several independently-
-        checked new runs).
-      * `transient=False` -- this is a direct measurement of the network's
-        actual, just-committed reality (an exact propagation really ran
-        against `model`'s real state), not a plan-intermediate artifact that
-        might resolve itself on a later step -- unlike `validate_plan`'s
-        `transient` findings, there is no "later state" here for it to
-        resolve at."""
+    In each Violation, `asset_id` is the lightpath, `state_index` is 0 (there is no
+    sequence of plan states here) and `transient` is False (no later state could
+    resolve it)."""
     grid = SpectrumGrid.default()
     ref_mode_id = model.modes.noisiest().id  # same "fibre full of the noisiest" convention
     # place_demands/_assign_on_route both use (see their own ref_mode/
@@ -525,8 +454,7 @@ def verify_and_reseed(
             gsnr_db=exact_gsnr, osnr_db=exact_gsnr,
             margin_db=exact_gsnr - required_gsnr_db - model.design_margin_db,
         ))
-        # Task A4's signed-error convention: composed - exact, positive means
-        # composition was optimistic (over-reported GSNR).
+        # composed - exact: positive means the estimate was optimistic.
         error_db = run.gsnr_db - exact_gsnr
         if abs(error_db) > COMPOSITION_ERROR_BOUND_DB:
             violations.append(Violation(
@@ -539,23 +467,9 @@ def verify_and_reseed(
                     "bound_db": COMPOSITION_ERROR_BOUND_DB,
                 },
             ))
-        # Final-review gap: composition is optimistic but bounded (exact <=
-        # composed, by up to COMPOSITION_ERROR_BOUND_DB), so the exact re-seed
-        # just above can land margin_db < 0 EVEN WHEN |error_db| stays fully
-        # inside the bound (the COMPOSITION_ERROR check above only fires when
-        # the error EXCEEDS the bound -- a different, narrower condition). A
-        # negative margin_db is model.mode_feasible's own correct signal that
-        # this lightpath's bound IP link is down at capacity 0 (CLAUDE.md's
-        # margin-feasibility gate) -- that consequence is correct, existing
-        # behaviour, not itself a bug. The bug is that it was silent: a caller
-        # that just received an accepted placement had no typed finding
-        # telling it the lightpath backing it may already be infeasible. Read
-        # back the state just set above and, independent of the
-        # COMPOSITION_ERROR check, emit the SAME ViolationType.MODE_INFEASIBLE
-        # validate_plan's own _mode_infeasible_findings produces for this exact
-        # condition elsewhere -- via the shared `_mode_infeasible_detail`
-        # helper, so the two call sites' margin_db/deficit_db/
-        # feasible_downshift_modes formulas cannot drift apart.
+        # The exact margin can be negative although the error is inside the bound (see
+        # the docstring). Report it as validate_plan would, through the same helper, so
+        # that the two cannot drift apart.
         detail = _mode_infeasible_detail(model, model.get_lightpath(lp_id))
         if detail is not None:
             violations.append(Violation(
@@ -600,7 +514,7 @@ def score_candidate(model, placement, service, weights=None) -> ObjectiveResult:
     "erases the evidence" of a real problem ABOVE one that never touches the
     bystander -- the opposite of correct scoring. We snapshot every
     pre-existing lightpath's QoT before provisioning and restore it after, so
-    the score always reflects every lightpath's true state. See
+    the score counts every lightpath. See
     _restore_bystander_qot's docstring for why restoring the OLD value (not
     leaving it wiped, not recomputing) is exact for feasibility/capacity and
     a small, one-sided, non-distorting approximation for total_margin --
@@ -618,11 +532,9 @@ def score_pair(model, working, protection, service, weights=None) -> ObjectiveRe
     contributes no IP load; its cost surfaces via provisioned lightpaths.
 
     Scratch ids use a "score-" prefix reserved for this throwaway clone, distinct
-    from allocation.py's real committer prefixes ("cand" default, "prot"
-    explicit) -- score_pair used to reuse "prot", which collided with a
-    service's own already-committed protection lightpath (same id scheme) the
-    moment route_service was asked to replan the protection leg of an
-    already-protected service, an in-scope restoration use case.
+    from allocation.py's real prefixes ("cand", "prot"): with the same prefix, a
+    scored protection leg would collide with the committed protection lightpath of
+    a service whose protection is being replanned.
 
     Bystander protection: same rationale as score_candidate's docstring --
     provisioning either leg's new run(s) can wipe the recorded QoT of a
