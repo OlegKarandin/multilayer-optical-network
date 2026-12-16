@@ -890,7 +890,9 @@ def draw(rng, run):
              "level": rng.choice(["link", "node"]), "best_effort": rng.random() < 0.3}
         kind = rng.choice([None, None, "assets", "srlgs", "risk_groups"])
         if kind:
-            c["avoid"] = {kind: [asset() if kind == "assets" else f"G{rng.randrange(6)}"]}
+            c["avoid"] = {kind: [
+                asset() if kind == "assets" else pick(
+                    m._srlgs if kind == "srlgs" else m._risk_groups)]}
         return c
 
     def demand(k):

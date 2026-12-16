@@ -487,8 +487,8 @@ def _place_protected(
     return None
 
 
-def _demand_constraints(d: dict) -> Tuple[str, str, bool]:
-    c = check_constraints(d.get("constraints"))
+def _demand_constraints(model: NetworkModel, d: dict) -> Tuple[str, str, bool]:
+    c = check_constraints(model, d.get("constraints"))
     return c.get("basis", "physical"), c.get("level", "link"), c.get("best_effort", False)
 
 
@@ -525,7 +525,7 @@ def solve_rsa(
         require = d.get("required_gbps")
         demand_constraints = d.get("constraints")
         if d.get("protected", False):
-            basis, level, be = _demand_constraints(d)
+            basis, level, be = _demand_constraints(model, d)
             pair = _place_protected(model, qot, src, dst, work, grid, ref_mode,
                                     require, basis, level, be, fill_policy,
                                     constraints=demand_constraints)
@@ -747,10 +747,11 @@ def _pack(    model: NetworkModel, qot: QotEvaluator, demands: Sequence[dict],
         # a groomed leg bottlenecks the WHOLE demand. Filtering must narrow the search,
         # never remove the only answer, so fall back to the unfiltered graph (degraded
         # grooms included) when it leaves nothing, or leaves no disjoint pair.
-        avoid = _forbidden_assets(work, check_constraints(d.get("constraints")).get("avoid"))
+        avoid = _forbidden_assets(
+            work, check_constraints(work, d.get("constraints")).get("avoid"))
         g = build_layered_graph(work, avoid, grid=grid, min_residual_gbps=gbps)
         if protected:
-            basis, level, be = _demand_constraints(d)
+            basis, level, be = _demand_constraints(work, d)
 
             def _search(graph):
                 return search_pairs(

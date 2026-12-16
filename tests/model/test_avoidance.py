@@ -1,6 +1,8 @@
 # tests/model/test_avoidance.py
 """Avoidance: route over survivors by pruning forbidden OMS before enumeration.
 Reuses the two-parallel-route shape (oms-north / oms-south, A->B)."""
+import pytest
+
 from multilayer_optical_network.model.assets import ROADM
 from multilayer_optical_network.model.assets import (
     FiberType, Fiber, Amplifier, OMS, SRLG, TransceiverMode,
@@ -46,15 +48,13 @@ def test_avoid_parallel_in_different_srlg_keeps_the_other():
     assert found == {("oms-south",)}
 
 
-def test_avoid_risk_groups_no_longer_matches_srlg_id():
-    """S6-7 fix: an SRLG id under avoid.risk_groups must NOT prune anything —
-    risk_groups now matches RiskGroup ids only, srlgs matches SRLG ids only."""
+def test_avoid_risk_groups_does_not_accept_an_srlg_id():
+    """risk_groups matches RiskGroup ids only, srlgs matches SRLG ids only."""
     n = _two_parallel()
     n.add_srlg(SRLG(id="srlg-north", asset_ids=("fiber-north",)))
-    res = compute_paths(n, "A", "B", k=4,
-                        constraints={"avoid": {"risk_groups": ["srlg-north"]}})
-    found = {p.oms_sequence for p in res.paths}
-    assert found == {("oms-north",), ("oms-south",)}   # nothing pruned
+    with pytest.raises(ValueError, match="no risk group named"):
+        compute_paths(n, "A", "B", k=4,
+                      constraints={"avoid": {"risk_groups": ["srlg-north"]}})
 
 
 def test_avoid_all_routes_is_typed_no_solution():

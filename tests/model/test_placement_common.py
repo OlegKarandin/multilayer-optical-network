@@ -2,6 +2,8 @@
 _forbidden_assets/_lever, defined-but-only-imported-elsewhere) across
 allocation.py, route_service.py, and restoration.py."""
 
+import pytest
+
 from multilayer_optical_network.model.assets import SRLG
 from multilayer_optical_network.model.modes import ModeRegistry
 from multilayer_optical_network.model.network import NetworkModel
@@ -35,13 +37,12 @@ def test_forbidden_assets_expands_named_srlg_and_risk_group():
     assert bad == frozenset({"fZZ", "fAB", "fBC", "fXY"})
 
 
-def test_forbidden_assets_risk_groups_key_no_longer_matches_srlg():
-    """S6-7 fix: an SRLG id under avoid.risk_groups must not expand — srlgs and
-    risk_groups are now two distinct namespaces."""
+def test_forbidden_assets_risk_groups_key_does_not_accept_an_srlg():
+    """srlgs and risk_groups are two distinct namespaces."""
     n = _model()
     n.add_srlg(SRLG(id="srlg1", asset_ids=("fAB", "fBC")))
-    bad = _forbidden_assets(n, {"risk_groups": ["srlg1"]})
-    assert bad == frozenset()
+    with pytest.raises(ValueError, match="no risk group named"):
+        _forbidden_assets(n, {"risk_groups": ["srlg1"]})
 
 
 def test_lever_hybrid_optical_reroute_ip_reroute():

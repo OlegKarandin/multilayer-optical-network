@@ -30,12 +30,16 @@ BAD_AVOID = [
     pytest.param({"asset": ["oms_A_B"]}, "'asset'", id="misspelt key"),
     pytest.param({"assets": "oms_A_B"}, "list", id="one name instead of a list"),
     pytest.param(["oms_A_B"], "avoid", id="a list instead of the three kinds"),
+    pytest.param({"srlgs": ["dukt"]}, "SRLG.*'dukt'", id="unknown SRLG"),
+    pytest.param({"risk_groups": ["strom"]}, "risk group.*'strom'", id="unknown risk group"),
+    pytest.param({"srlgs": ["storm"]}, "SRLG.*'storm'", id="a risk group given as SRLG"),
 ]
 
 
 @pytest.mark.parametrize("avoid, message", BAD_AVOID)
 def test_every_solver_refuses_an_avoid_it_cannot_read(avoid, message):
     m, qot, rules = _triangle(), ConstQot(), {"avoid": avoid}
+    m.add_risk_group(RiskGroup("storm", ("oms_A_B",)))
     demand = {"id": "d", "src": "A", "dst": "B", "demand_gbps": 50.0, "constraints": rules}
     for solve in (
         lambda: compute_paths(m, "A", "B", 1, rules),

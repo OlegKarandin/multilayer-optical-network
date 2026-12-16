@@ -17,33 +17,30 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
 - Local `master`, not pushed, still version 0.2.3: fixes for the 13 reviewed bugs and 24 later ones, the self-check
   mode (the model tests its own consistency), two-way lightpaths, the random-operation hunt, the comparison with GNPy
   run directly (they agree to 0.0001 dB), one IP link per lightpath, mixed symbol rates, the brute-force route test, the notes.
-- Branch `open-faults`, not merged: fixes for the faults found through the server. A failed lightpath stays down when
-  its mode or a neighbour changes; misspelt constraints and plan keys, lightpaths without a line and negative noise
-  figures are refused; a failed `inject_degradation` changes nothing; `protection_pending` has a test.
-- Known and not fixed: an unknown SRLG or risk-group name in `avoid` is ignored (question 2); a network built by hand
-  without a wavelength grid accepts a frequency between two channels (loaded networks have the grid).
+- Also in it, the faults found through the server: a failed lightpath stays down when its mode or a neighbour changes;
+  misspelt constraints and plan keys, unknown group names, lightpaths without a line and negative noise figures are
+  refused; a failed `inject_degradation` changes nothing; `protection_pending` has a test.
+- Known and not fixed: a network built by hand without a wavelength grid accepts a frequency between two channels
+  (loaded networks have the grid).
 - The local folder still has the old name: close everything in it, then run `rename-simulator-folder.ps1` one level up.
 
 ## Next
-1. Merge `open-faults`.
-2. Clean codes such as "S4-4" and "Task A6", and references to removed documents, out of the code comments.
-3. Push, let GitHub test the installed package, release 0.3.0.
-4. The server stays on v0.2.3 for now: moving means rebuilding the client's saved networks.
+1. Clean codes such as "S4-4" and "Task A6", and references to removed documents, out of the code comments.
+2. Push, let GitHub test the installed package, release 0.3.0 (approved 2026-12-16; needs a temporary bypass of the
+   branch protection).
+3. The server stays on v0.2.3 for now: moving means rebuilding the client's saved networks.
    To move, the server needs:
    - `offered_load_per_direction` and `reserved_per_direction` instead of the two `..._per_link` functions;
    - the return lines (`two_way_lines`) in its own clash check, `_occupied_slot_error`;
    - `test_inject_failure_tool_unknown_asset_does_not_down_lightpath` to expect an error.
-5. Not scheduled: keeping the routing graph between calls (9% of a repeated call, measured 2026-08-23; a stale graph
+4. Not scheduled: keeping the routing graph between calls (9% of a repeated call, measured 2026-08-23; a stale graph
    would give wrong answers); naming which neighbouring channel caused a margin loss.
 
 ## Waiting for the user
-1. Merge `open-faults` into local `master`? Recommended.
-2. Refuse an unknown SRLG or risk-group name in `avoid`? Recommended, as for failing an unknown name.
-3. Push and release 0.3.0? It needs a temporary bypass of the branch protection.
-4. Give `german_17` shared-risk groups (SRLGs)? It has none; they would have to be invented or sourced.
+1. Give `german_17` shared-risk groups (SRLGs)? It has none; they would have to be invented or sourced.
 
 ## How to run and check (all with `conda run -n multilayer-optical-mcp python -m ...`)
-- `pytest tests/`: 1092 passed, 2 skipped, 70-100 s (measured 2026-12-16). Tests import this checkout's `src/`; scripts need `PYTHONPATH=src`.
+- `pytest tests/`: 1095 passed, 2 skipped, 70-100 s (measured 2026-12-16). Tests import this checkout's `src/`; scripts need `PYTHONPATH=src`.
   2 skipped tests build with real GNPy: `OPTICAL_NET_RUN_GNPY_E2E=1` (passed 2026-12-16). GitHub never runs them, and
   one is the only check of the 0.23 dB error bound.
 - Longer hunts: `tests.random_operations 0 300 40 --slots 4` (4 minutes);

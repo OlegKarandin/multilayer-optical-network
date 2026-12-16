@@ -9,6 +9,9 @@ history: `git ls-tree -r --name-only f2ff8d2^ docs/` lists them, `git show f2ff8
 are gone._
 
 ## Decisions in force
+- 2026-12-16 — An SRLG or risk-group name in `avoid` that the network does not have is an error. Why: ignored, a typo
+  means "avoid nothing"; the same rule as for failing an unknown name. Source: user.
+- 2026-12-16 — Version 0.3.0 is pushed and released after the code comments are cleaned. Source: user.
 - 2026-12-16 — Lightpaths with different symbol rates may share a network. Signal quality is probed once per symbol
   rate, among neighbours of the slowest mode (before, 2026-07-24: with one mode for all). Why: a slow neighbour
   disturbs more, so ignoring it was too optimistic. Source: user; the worst-case rule is Claude's proposal.

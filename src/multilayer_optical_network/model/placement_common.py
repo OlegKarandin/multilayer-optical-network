@@ -29,7 +29,7 @@ def _forbidden_assets(model: NetworkModel, avoid: Optional[dict]) -> FrozenSet[s
     condemn its healthy end ROADMs (which would prune parallel survivor OMS
     sharing those nodes). Failed assets are not added here: build_layered_graph
     prunes them for every caller."""
-    assets, avoid_srlgs, avoid_rgs = read_avoid(avoid)
+    assets, avoid_srlgs, avoid_rgs = read_avoid(model, avoid)
     bad = set(assets)
     if avoid_srlgs:
         for g in model.list_srlgs():

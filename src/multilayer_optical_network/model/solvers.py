@@ -143,20 +143,29 @@ def _known_keys(what: str, given: object, known: Tuple[str, ...]) -> dict:
     return given
 
 
-def read_avoid(avoid: Optional[dict]) -> Tuple[frozenset, frozenset, frozenset]:
-    """The assets, SRLG ids and risk-group ids an `avoid` names."""
+def read_avoid(
+    model: NetworkModel, avoid: Optional[dict],
+) -> Tuple[frozenset, frozenset, frozenset]:
+    """The assets, SRLG ids and risk-group ids an `avoid` names. A group the model does not
+    have raises ValueError: ignored, a typo would mean "avoid nothing". Assets may be
+    unknown, as in a risk group."""
     given = _known_keys("avoid", avoid, _AVOID_KEYS)
     for key, names in given.items():
         if isinstance(names, str):
             raise ValueError(f"avoid: {key!r} must be a list of names, got {names!r}")
     assets, srlgs, risk_groups = (frozenset(given.get(key) or ()) for key in _AVOID_KEYS)
+    for kind, names, groups in (("SRLG", srlgs, model.list_srlgs()),
+                                ("risk group", risk_groups, model.list_risk_groups())):
+        unknown = sorted(names - {g.id for g in groups})
+        if unknown:
+            raise ValueError(f"avoid: the network has no {kind} named {unknown}")
     return assets, srlgs, risk_groups
 
 
-def check_constraints(constraints: Optional[dict]) -> dict:
+def check_constraints(model: NetworkModel, constraints: Optional[dict]) -> dict:
     """*constraints* as a dict, after refusing with ValueError what no solver reads."""
     given = _known_keys("constraints", constraints, _CONSTRAINT_KEYS)
-    read_avoid(given.get("avoid"))
+    read_avoid(model, given.get("avoid"))
     check_basis_and_level(given.get("basis", "physical"), given.get("level", "link"))
     return given
 
@@ -182,7 +191,8 @@ def _avoid_sets(
     failed_assets() into avoid_assets here — the SAME set `forbidden_oms` already
     prunes on — reuses the existing avoid-constraint filtering mechanism instead
     of adding a second, parallel one."""
-    assets, srlgs, risk_groups = read_avoid(check_constraints(constraints).get("avoid"))
+    assets, srlgs, risk_groups = read_avoid(
+        model, check_constraints(model, constraints).get("avoid"))
     return assets | model.failed_assets(), srlgs, risk_groups
 
 
