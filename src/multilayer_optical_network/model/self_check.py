@@ -242,26 +242,18 @@ def bad_copy(original: "OpticalNetworkModel",
 
 # ---------------------------------------------------------------- what a solver returns
 
-# A lightpath carries traffic both ways, so it occupies its wavelength on the return line
-# too (decided 2026-12-15). Wavelength booking does not do that yet. Turn this on together
-# with that change: the solvers' answers are then checked in both directions.
-WAVELENGTH_TAKEN_IN_BOTH_DIRECTIONS = False
-
-
 def wavelength_clashes(
     model: "OpticalNetworkModel", lit: Mapping[str, Tuple[Tuple[str, ...], int]],
-    new: Container[str], *, both_directions: bool,
+    new: Container[str],
 ) -> Iterator[BrokenRule]:
-    """Lines where one of the *new* lightpaths shares its wavelength with another one.
-    *lit* maps each lightpath, old or new, to the lines it crosses and its slot."""
+    """Lines where one of the *new* lightpaths shares its wavelength with another one. A
+    lightpath is two signals, one each way, so it also lights the return lines. *lit*
+    maps each lightpath, old or new, to the lines it crosses and its slot."""
     by_ends = _oms_by_ends(model)
     users: Dict[Tuple[str, int], List[str]] = {}
     for name, (oms_sequence, slot) in lit.items():
-        lines = list(oms_sequence)
-        if both_directions:
-            back = (_return_line(by_ends, model._oms[oms_id]) for oms_id in oms_sequence)
-            lines += [oms_id for oms_id in back if oms_id is not None]
-        for oms_id in lines:
+        back = (_return_line(by_ends, model._oms[oms_id]) for oms_id in oms_sequence)
+        for oms_id in (*oms_sequence, *(line for line in back if line is not None)):
             users.setdefault((oms_id, slot), []).append(name)
     for (oms_id, slot), names in users.items():
         if len(names) > 1 and any(name in new for name in names):

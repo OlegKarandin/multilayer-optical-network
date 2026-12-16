@@ -85,8 +85,10 @@ class SpectrumClashViolation(_ViolationBase):
 
 
 class IpLinkOverloadViolation(_ViolationBase):
-    """Fields match validate.py's _ip_findings IP_LINK_OVERLOAD detail dict."""
+    """Fields match validate.py's _ip_findings IP_LINK_OVERLOAD detail dict.
+    `from_router`: the router the overloaded direction leaves from."""
     type: Literal["ip_link_overload"] = "ip_link_overload"
+    from_router: str
     utilization: SafeFloat
     offered_gbps: SafeFloat
     capacity_gbps: SafeFloat
@@ -121,8 +123,10 @@ class ProtectionNotViableViolation(_ViolationBase):
 
 
 class ProtectionOversubscribedViolation(_ViolationBase):
-    """Fields match validate.py's _protection_oversubscription_findings detail dict."""
+    """Fields match validate.py's _protection_oversubscription_findings detail dict.
+    `from_router`: the router the oversubscribed direction leaves from."""
     type: Literal["protection_oversubscribed"] = "protection_oversubscribed"
+    from_router: str
     working_gbps: SafeFloat
     reserved_gbps: SafeFloat
     capacity_gbps: SafeFloat

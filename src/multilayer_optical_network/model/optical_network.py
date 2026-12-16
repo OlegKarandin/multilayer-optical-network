@@ -327,10 +327,10 @@ class OpticalNetworkModel:
         self, oms_sequence: Tuple[str, ...], exclude: Optional[str] = None,
     ) -> None:
         """Drop recorded QoT for every lightpath that shares at least one OMS
-        with *oms_sequence* (a channel add/remove on those spans). *exclude*
-        skips a given lightpath id (the one just added, which has no prior
+        with *oms_sequence*, in either direction (a channel add/remove on those
+        spans). *exclude* skips a given lightpath id (the one just added, which has no prior
         state to invalidate anyway)."""
-        oms_set = set(oms_sequence)
+        oms_set = set(two_way_lines(self, oms_sequence))
         if not oms_set:
             return
         for other in self._lightpaths.values():
@@ -550,6 +550,16 @@ class OpticalNetworkModel:
 # ---------------------------------------------------------------------------
 
 
+def two_way_lines(
+    model: OpticalNetworkModel, oms_sequence: Tuple[str, ...],
+) -> Tuple[str, ...]:
+    """The lines a lightpath over *oms_sequence* lights: those it crosses, then their
+    return lines, since it is two signals, one each way. A return line that parallel lines
+    leave undecided is left out (see ``paired_reverse_oms``)."""
+    back = (model.paired_reverse_oms(oms_id) for oms_id in oms_sequence)
+    return (*oms_sequence, *(oms_id for oms_id in back if oms_id is not None))
+
+
 def oms_seq_asset_set(
     model: OpticalNetworkModel, oms_sequence: Tuple[str, ...],
 ) -> FrozenSet[str]:
@@ -592,9 +602,7 @@ def lightpath_footprint(
     The return direction belongs here because a lightpath is bidirectional: its QoT is
     the worse of the two directions, so losing either fiber loses the lightpath. See
     ``paired_reverse_oms`` for the parallel-OMS case, where it cannot be identified."""
-    back = (model.paired_reverse_oms(oms_id) for oms_id in oms_sequence)
-    both = (*oms_sequence, *(oms_id for oms_id in back if oms_id is not None))
-    assets = set(oms_seq_asset_set(model, both))
+    assets = set(oms_seq_asset_set(model, two_way_lines(model, oms_sequence)))
     term = terminal_roadm_id(model, oms_sequence)
     if term is not None:
         assets.add(term)

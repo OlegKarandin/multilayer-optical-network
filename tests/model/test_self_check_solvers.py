@@ -120,7 +120,7 @@ def test_new_lightpath_that_does_not_connect(new):
 
 
 def test_new_lightpath_on_a_wavelength_in_use():
-    assert route(ring(), leg(run("oms_A_B", "oms_B_C", slot=0))) == [Rule.WAVELENGTH_CLASH]
+    assert route(ring(), leg(run("oms_A_B", "oms_B_C", slot=0))) == [Rule.WAVELENGTH_CLASH] * 2
 
 
 def test_new_lightpath_outside_the_grid():
@@ -164,7 +164,7 @@ def test_sound_pair():
 
 def test_pair_on_one_wavelength_of_a_shared_line():
     assert route_pair(ring(), leg(run(*LEFT)), leg(run(*LEFT)),
-                      best_effort=True, disjoint=False) == [Rule.WAVELENGTH_CLASH] * 2
+                      best_effort=True, disjoint=False) == [Rule.WAVELENGTH_CLASH] * 4
 
 
 def test_pair_sharing_a_line():
@@ -185,7 +185,7 @@ def test_pair_on_the_two_directions_of_one_line():
     m = network("AP", "PQ", "QZ", "AQ", "PZ")
     serve(m, "s", "A", "Z")
     assert route_pair(m, leg(run("oms_A_P", "oms_P_Q", "oms_Q_Z")),
-                      leg(run("oms_A_Q", "oms_Q_P", "oms_P_Z"))) == [Rule.PATHS_SHARE]
+                      leg(run("oms_A_Q", "oms_Q_P", "oms_P_Z", slot=2))) == [Rule.PATHS_SHARE]
 
 
 def bow_tie():
@@ -227,21 +227,18 @@ def test_both_paths_share_their_own_ends():
 # ------------------------------------------------------------------- wavelengths both ways
 
 def test_wavelength_used_in_the_return_direction():
-    """Decided 2026-12-15 but not implemented, so the automatic check leaves it out."""
+    """A clash is listed on the line and on its return line."""
     m = ring()
     lit = {"lp-ab": (("oms_A_B",), 0), "new": (("oms_B_A",), 0)}
-    assert list(self_check.wavelength_clashes(m, lit, {"new"}, both_directions=False)) == []
     assert [r.asset_id for r in self_check.wavelength_clashes(
-        m, lit, {"new"}, both_directions=True)] == ["oms_A_B", "oms_B_A"]
-    assert not self_check.WAVELENGTH_TAKEN_IN_BOTH_DIRECTIONS
-    assert route(m, leg(run("oms_B_A", slot=0))) == []
+        m, lit, {"new"})] == ["oms_A_B", "oms_B_A"]
 
 
 def test_return_direction_of_parallel_lines_is_left_out():
     m = ring()
     m.add_oms(OMS("second_A_B", "A", "B", ()))
     lit = {"lp-ab": (("oms_A_B",), 0), "new": (("oms_B_A",), 0)}
-    assert list(self_check.wavelength_clashes(m, lit, {"new"}, both_directions=True)) == []
+    assert list(self_check.wavelength_clashes(m, lit, {"new"})) == []
 
 
 # ------------------------------------------------------------- optical routing (solve_rsa)
@@ -270,7 +267,7 @@ def test_rsa_route_to_the_wrong_site():
 def test_rsa_two_demands_on_one_wavelength():
     assert rsa(ring(), DemandPlacement("d", assignment(*LEFT)),
                DemandPlacement("e", assignment(*LEFT)),
-               demands=[DEMAND, {**DEMAND, "id": "e"}]) == [Rule.WAVELENGTH_CLASH] * 2
+               demands=[DEMAND, {**DEMAND, "id": "e"}]) == [Rule.WAVELENGTH_CLASH] * 4
 
 
 def test_rsa_avoids_what_each_demand_asks():
@@ -402,7 +399,7 @@ def test_allocation_lighting_two_lightpaths_on_one_wavelength():
     after = before.clone()
     for name in ("x", "y"):
         after.add_lightpath(Lightpath(name, RIGHT, "100G", GRID.freq(3)))
-    assert alloc(before, after) == [Rule.WAVELENGTH_CLASH] * 2
+    assert alloc(before, after) == [Rule.WAVELENGTH_CLASH] * 4
 
 
 def test_allocation_lighting_a_lightpath_over_a_failure():

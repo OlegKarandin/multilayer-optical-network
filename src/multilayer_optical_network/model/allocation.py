@@ -439,7 +439,7 @@ def _place_unprotected(
             best = sa
     if best is None:
         return None
-    reserve(state, best.oms_path.oms_sequence, best.slot_index)
+    reserve(model, state, best.oms_path.oms_sequence, best.slot_index)
     return best
 
 
@@ -460,11 +460,11 @@ def _place_protected(
     for path_a, path_b in pairs:
         trial = dict(state)  # tentative: only commit if both legs place
         wa = assign(path_a, trial)
-        reserve(trial, path_a.oms_sequence, wa.slot_index)
+        reserve(model, trial, path_a.oms_sequence, wa.slot_index)
         wb = assign(path_b, trial)
         if wb is None:
             continue
-        reserve(trial, path_b.oms_sequence, wb.slot_index)
+        reserve(model, trial, path_b.oms_sequence, wb.slot_index)
         state.clear()
         state.update(trial)
         return wa, wb

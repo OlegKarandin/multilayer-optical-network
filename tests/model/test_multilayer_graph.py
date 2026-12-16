@@ -374,9 +374,9 @@ def test_incomparable_signatures_are_all_kept():
         n.set_qot_state(f"lx{s}", QoTState(gsnr_db=15.0, osnr_db=30.0, margin_db=3.0))
     g = build_layered_graph(n)
     assert _class_sigs(g) == {
-        frozenset({"oms_B_A", "oms_B_C", "oms_C_B", "oms_C_D", "oms_D_C"}),
-        frozenset({"oms_A_B", "oms_B_A", "oms_C_B", "oms_C_D", "oms_D_C"}),
-        frozenset({"oms_A_B", "oms_B_A", "oms_B_C", "oms_C_B", "oms_D_C"}),
+        frozenset({"oms_B_C", "oms_C_B", "oms_C_D", "oms_D_C"}),
+        frozenset({"oms_A_B", "oms_B_A", "oms_C_D", "oms_D_C"}),
+        frozenset({"oms_A_B", "oms_B_A", "oms_B_C", "oms_C_B"}),
     }
 
 
@@ -496,7 +496,9 @@ def test_residual_is_min_over_bound_ip_links_not_max():
     max would overstate capacity the groom can't actually use."""
     n = _multi_link_lightpath_model()
     g = build_layered_graph(n)
-    assert {d["residual_gbps"] for _, _, d in lpe_edges(g)} == {40.0}   # min(40, 80)
+    assert {u: d["residual_gbps"] for u, _, d in lpe_edges(g)} == {
+        (ACCESS, "A"): 40.0,                             # min(40, 80)
+        (ACCESS, "B"): 100.0}                            # nothing travels this way
 
 
 def _two_ip_bound_lightpaths_model() -> NetworkModel:
@@ -521,13 +523,13 @@ def test_offered_load_map_built_once_per_graph_build(monkeypatch):
     from multilayer_optical_network.model import ip_routing
     n = _two_ip_bound_lightpaths_model()
     calls = {"n": 0}
-    real = ip_routing.offered_load_per_link
+    real = ip_routing.offered_load_per_direction
 
     def counting(model):
         calls["n"] += 1
         return real(model)
 
-    monkeypatch.setattr(ip_routing, "offered_load_per_link", counting)
+    monkeypatch.setattr(ip_routing, "offered_load_per_direction", counting)
     build_layered_graph(n)
     assert calls["n"] == 1                   # once, despite two lightpaths
 
@@ -583,7 +585,7 @@ def test_min_residual_prunes_a_lightpath_that_cannot_carry_the_demand():
     n = _one_lightpath_model()
     n.add_service(Service("s-load", "R1", "R2", 70.0, working_path=("ip-AB",)))
     g = build_layered_graph(n, min_residual_gbps=40.0)   # 30G residual < 40G
-    assert lpe_edges(g) == []
+    assert [u for u, _, _ in lpe_edges(g)] == [(ACCESS, "B")]    # the other way is empty
 
 
 def test_min_residual_keeps_a_lightpath_that_can_carry_the_demand():
@@ -641,11 +643,11 @@ def test_placement_rejected_for_want_of_a_slot_does_not_consume_budget(monkeypat
     _PATH_BUDGET, a saturated corridor could hide the routes that are placeable."""
     assign, rejected = mg._assign_slots, []
 
-    def no_slot_for_the_first_two(new_runs, spectrum, grid):
+    def no_slot_for_the_first_two(model, new_runs, spectrum, grid):
         if len(rejected) < 2:
             rejected.append(new_runs)
             return None
-        return assign(new_runs, spectrum, grid)
+        return assign(model, new_runs, spectrum, grid)
 
     monkeypatch.setattr(mg, "_assign_slots", no_slot_for_the_first_two)
     monkeypatch.setattr(mg, "_PATH_BUDGET", 1)

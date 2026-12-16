@@ -8,7 +8,10 @@ violation of the IP-capacity 'derived, never stored' rule (which is about
 capacity = f(mode), a different quantity).
 
 The occupancy index is built from the model's lightpaths (each lightpath's
-`center_freq_hz` maps to a slot via the grid). Solvers seed a run-local working
+`center_freq_hz` maps to a slot via the grid). A lightpath is two signals, one each
+way, so it lights its slot on the return lines too. Everything that books a slot books
+both, which is why reading a path's own lines is enough to know the slot is free both
+ways. Solvers seed a run-local working
 copy so in-progress reservations don't clash with each other.
 """
 from __future__ import annotations
@@ -17,7 +20,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Dict, Optional, Tuple
 
-from .optical_network import OpticalNetworkModel
+from .optical_network import OpticalNetworkModel, two_way_lines
 
 
 class FillPolicy(Enum):
@@ -90,12 +93,11 @@ class FeasibilityResult:
 
 
 def build_spectrum_state(model: OpticalNetworkModel, grid: SpectrumGrid) -> Dict[str, int]:
-    """Per-OMS slot bitmask built from every lightpath's center frequency."""
+    """Per-OMS slot bitmask built from every lightpath's center frequency, on the lines it
+    crosses and their return lines."""
     state: Dict[str, int] = {}
     for lp in model.list_lightpaths():
-        slot = grid.slot_of(lp.center_freq_hz)
-        for oms_id in lp.oms_sequence:
-            state[oms_id] = state.get(oms_id, 0) | (1 << slot)
+        reserve(model, state, lp.oms_sequence, grid.slot_of(lp.center_freq_hz))
     return state
 
 
@@ -128,10 +130,11 @@ def first_fit_slot(
     return (free & -free).bit_length() - 1  # index of lowest set bit
 
 
-def reserve(state: Dict[str, int], oms_sequence: Tuple[str, ...], slot: int) -> None:
-    """Set *slot* occupied on each OMS along the path (mutates *state*)."""
+def reserve(model: OpticalNetworkModel, state: Dict[str, int],
+            oms_sequence: Tuple[str, ...], slot: int) -> None:
+    """Set *slot* occupied along the path in both directions (mutates *state*)."""
     bit = 1 << slot
-    for oms_id in oms_sequence:
+    for oms_id in two_way_lines(model, oms_sequence):
         state[oms_id] = state.get(oms_id, 0) | bit
 
 

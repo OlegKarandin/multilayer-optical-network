@@ -187,9 +187,9 @@ def test_reroute_repins_working_path():
     n.set_service_working_path("svc-AC", ("ipAC",))
     assert n.get_service("svc-AC").working_path == ("ipAC",)
     # Load now lands on ipAC, not the old two-hop path.
-    load = ip_routing.offered_load_per_link(n)
-    assert load["ipAC"] == 120.0
-    assert load["ipAB"] == 0.0
+    load = ip_routing.offered_load_per_direction(n)
+    assert load["ipAC", "R-A"] == 120.0
+    assert load["ipAB", "R-A"] == 0.0
 
 
 def test_reroute_rejects_noncontiguous_path():
@@ -346,11 +346,11 @@ def test_both_paths_down_drops_service():
 
 
 def test_reserved_capacity_sums_protection_demand():
-    from multilayer_optical_network.model.ip_routing import reserved_capacity_per_link
+    from multilayer_optical_network.model.ip_routing import reserved_per_direction
     m = _protected_model()                          # svc reserves 100 on ipCD
-    reserved = reserved_capacity_per_link(m)
-    assert reserved["ipCD"] == 100.0
-    assert reserved["ipAB"] == 0.0                  # working link carries no reservation
+    reserved = reserved_per_direction(m)
+    assert {k: v for k, v in reserved.items() if v} == {("ipCD", m.get_service("svc").src_router): 100.0}
+    assert reserved["ipAB", m.get_service("svc").src_router] == 0.0                  # working link carries no reservation
 
 
 def _disjoint_two_route_topology():

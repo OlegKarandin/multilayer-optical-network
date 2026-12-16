@@ -162,7 +162,7 @@ def _shared_oms_mesh_model():
     oms_C_M is 800 km/10 spans (NLI-sensitive: ~0.03-0.08 dB per extra
     co-propagating channel, confirmed against the real adapter -- a single
     80 km span measured near-zero sensitivity, per the Task 5 finding this
-    investigation was warned about). J/K is a disconnected throwaway edge.
+    investigation was warned about). J-K-L is disconnected from the rest.
 
     S8-x (post dominance-maximal layers): the two same-direction traversals of
     oms_C_M need to land on TWO DIFFERENT dominance-maximal classes -- same
@@ -172,22 +172,23 @@ def _shared_oms_mesh_model():
     partial occupancy no longer buys extra layers "for free" the way the old
     per-slot cap did -- the grid must have NO fully-free slot at all, or the
     all-OMS-free signature dominates everything down to one layer. Every slot
-    here carries either oms_J_K or oms_K_J (never both, never neither, and
-    never oms_C_M itself), producing exactly two pairwise-INCOMPARABLE
-    signatures (ALL-minus-J_K, ALL-minus-K_J), both of which still contain
+    here is lit on either span J-K or span K-L (never both, never neither, and
+    never on C-M), producing exactly two pairwise-INCOMPARABLE
+    signatures (all but J-K, all but K-L), both of which still contain
     oms_C_M free -- so the C->M hop is enumerable on either layer, and the two
     runs land on different ones. lp-bg-CM (unchanged) separately gives a
     non-empty ACTUAL occupancy on oms_C_M itself, needed so the GSNR
     comparison below isn't accidentally masked by compute_qot's
     auto-pad-to-2-channel dummy (see the comment at the assertion site)."""
     graph = {
-        "nodes": [{"id": x} for x in ("C", "M", "D", "Z", "J", "K")],
+        "nodes": [{"id": x} for x in ("C", "M", "D", "Z", "J", "K", "L")],
         "edges": [
             {"src": "C", "dst": "M", "length_km": 800.0},
             {"src": "M", "dst": "D", "length_km": 80.0},
             {"src": "D", "dst": "C", "length_km": 80.0},
             {"src": "M", "dst": "Z", "length_km": 80.0},
             {"src": "J", "dst": "K", "length_km": 80.0},
+            {"src": "K", "dst": "L", "length_km": 80.0},
         ],
     }
     n = model_from_abstract_graph(graph, modes=_s710_modes())
@@ -196,8 +197,8 @@ def _shared_oms_mesh_model():
         n.add_lightpath(Lightpath(f"lp-junk-jk-{slot}", ("oms_J_K",), _S710_MODE, grid.freq(slot)))
         n.set_qot_state(f"lp-junk-jk-{slot}", QoTState(gsnr_db=15.0, osnr_db=30.0, margin_db=3.0))
     for slot in range(4, 8):
-        n.add_lightpath(Lightpath(f"lp-junk-kj-{slot}", ("oms_K_J",), _S710_MODE, grid.freq(slot)))
-        n.set_qot_state(f"lp-junk-kj-{slot}", QoTState(gsnr_db=15.0, osnr_db=30.0, margin_db=3.0))
+        n.add_lightpath(Lightpath(f"lp-junk-kl-{slot}", ("oms_K_L",), _S710_MODE, grid.freq(slot)))
+        n.set_qot_state(f"lp-junk-kl-{slot}", QoTState(gsnr_db=15.0, osnr_db=30.0, margin_db=3.0))
     n.add_lightpath(Lightpath("lp-bg-CM", ("oms_C_M",), _S710_MODE, grid.freq(6)))
     n.set_qot_state("lp-bg-CM", QoTState(gsnr_db=15.0, osnr_db=30.0, margin_db=3.0))
     return n, grid

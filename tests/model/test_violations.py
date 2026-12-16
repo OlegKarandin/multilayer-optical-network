@@ -52,7 +52,7 @@ def test_spectrum_clash_violation_construction():
 def test_ip_link_overload_violation_construction():
     v = IpLinkOverloadViolation(
         state_index=0, asset_id="ipAB", transient=False,
-        utilization=1.2, offered_gbps=120.0, capacity_gbps=100.0,
+        from_router="rA", utilization=1.2, offered_gbps=120.0, capacity_gbps=100.0,
         offload_gbps=20.0,
     )
     assert v.type == "ip_link_overload"
@@ -91,7 +91,7 @@ def test_protection_not_viable_violation_construction():
 def test_protection_oversubscribed_violation_construction():
     v = ProtectionOversubscribedViolation(
         state_index=0, asset_id="ipAB", transient=False,
-        working_gbps=60.0, reserved_gbps=50.0, capacity_gbps=100.0,
+        from_router="rA", working_gbps=60.0, reserved_gbps=50.0, capacity_gbps=100.0,
         overflow_gbps=10.0, reserving_services=["svc1", "svc2"],
     )
     assert v.type == "protection_oversubscribed"

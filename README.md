@@ -82,7 +82,7 @@ print(len(model.list_lightpaths()), "lightpaths", len(model.list_services()), "s
 ```
 
 `reference_topology`/`reference_state` resolve packaged reference data —
-`german_17`, a 17-node topology, and a prebuilt operating network on it (28
+`german_17`, a 17-node topology, and a prebuilt operating network on it (23
 lightpaths, 88 services) so this loads in under a second instead of paying
 the real-GNPy build cost. Build your own topology's operating network with
 `multilayer-optical-network-build` (below), or import an arbitrary one with
@@ -102,7 +102,7 @@ python examples/risk_group_exposure.py
 ```
 
 ```
-loaded german_17: 28 lightpaths, 88 services
+loaded german_17: 23 lightpaths, 88 services
 
 protected service d0004: working=('ipl-cand-d0000-0', 'ipl-cand-d0001-0') protection=('ipl-prot-d0004-0',)
 hazard zone (stand-in for a downstream geo-mapper's polygon): ('amp_0_1_0', 'amp_1_6_0')
@@ -112,7 +112,7 @@ hazard zone (stand-in for a downstream geo-mapper's polygon): ('amp_0_1_0', 'amp
 [disjointness] basis=risk_group: disjoint=False shared=('hazard-zone-1',)
 [validate_plan] DISJOINTNESS_COLLAPSE on d0004: True
 
-[failure injected] 5 lightpath(s) down; d0004 protection-leg capacity after failure: 0.0 Gbps
+[failure injected] 4 lightpath(s) down; d0004 protection-leg capacity after failure: 0.0 Gbps
 [failure injected] d0004 dropped: True
 [contrast] unrelated failure elsewhere -- d0035 restored onto protection: True
 
@@ -123,7 +123,7 @@ hazard zone (stand-in for a downstream geo-mapper's polygon): ('amp_0_1_0', 'amp
 [commit] live status=committed
 [reconcile] in_sync=True drift=()
 
-d0004's protection leg now runs ('ipl-fix-d0004-0', 'ipl-cand-d0079-0'), disjoint from working under basis=risk_group.
+d0004's protection leg now runs ('ipl-fix-d0004-0', 'ipl-prot-d0050-0'), disjoint from working under basis=risk_group.
 ```
 
 Note the zone is a hand-built asset list, not a storm polygon or a geo

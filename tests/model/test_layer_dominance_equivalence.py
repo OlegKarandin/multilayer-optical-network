@@ -138,22 +138,23 @@ def _fill_first_fit(model, grid, *, fraction: float) -> None:
     for o in oms_list:
         by_src.setdefault(o.src_node_id, []).append(o)
     target = int(len(oms_ids) * grid.num_slots * fraction)
-    placed = 0
     i = 0
     mode = model.modes.list()[0].id
-    while placed < target and i < len(oms_ids) * grid.num_slots:
+    while i < len(oms_ids) * grid.num_slots:
         a = oms_list[i % len(oms_ids)]
         continuators = by_src.get(a.dst_node_id, [])
-        b = next((o for o in continuators if o.id != a.id), None)
+        b = next((o for o in continuators if o.dst_node_id != a.src_node_id), None)
         seq = (a.id, b.id) if b is not None else (a.id,)
-        slot = first_fit_slot(build_spectrum_state(model, grid), seq, grid)
+        spectrum = build_spectrum_state(model, grid)
+        if sum(lit.bit_count() for lit in spectrum.values()) >= target:
+            break
+        slot = first_fit_slot(spectrum, seq, grid)
         i += 1
         if slot is None:
             continue
         lp_id = f"fill{i}"
         model.add_lightpath(Lightpath(lp_id, seq, mode, grid.freq(slot)))
         model.set_qot_state(lp_id, QoTState(gsnr_db=30.0, osnr_db=40.0, margin_db=10.0))
-        placed += 1
 
 
 def test_saturated_state_keeps_several_maximal_layers_and_loses_no_route(monkeypatch):
@@ -162,7 +163,7 @@ def test_saturated_state_keeps_several_maximal_layers_and_loses_no_route(monkeyp
     regime with far fewer lightpaths than the default 48."""
     model = _german17()
     grid = SpectrumGrid(anchor_hz=191.4e12, spacing_hz=100e9, num_slots=6)
-    _fill_first_fit(model, grid, fraction=0.75)
+    _fill_first_fit(model, grid, fraction=0.55)
     g = build_layered_graph(model, grid=grid)
     assert len(g.graph["slot_classes"]) > 1
     _assert_merging_loses_no_route(

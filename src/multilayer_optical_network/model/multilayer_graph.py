@@ -12,8 +12,8 @@ placement terminate at WLin and re-originate at WLout on the SAME wavelength; a
 single shared vertex forbade that because a simple path can't revisit it.
 
 Edges (directed; every edge carries a 'weight'):
-  LPE  access(u) -> access(v)   one per existing lightpath u->v.
-        Carries lightpath_id + residual_gbps; absent when margin<0, residual 0,
+  LPE  access(u) -> access(v)   one per direction of an existing lightpath.
+        Carries lightpath_id + that direction's residual_gbps; absent when margin<0, residual 0,
         or the lightpath crosses a forbidden asset. Low weight (reuse).
   WLE  (WLout,u,lam) -> (WLin,v,lam)  one per free slot `lam` on an OMS u->v;
         carries oms_id + lam. Low weight.
@@ -74,6 +74,7 @@ from typing import Callable, Dict, FrozenSet, Iterator, List, Optional, Tuple
 import networkx as nx
 
 from .network import NetworkModel
+from .optical_network import two_way_lines
 from .spectrum import FillPolicy, SpectrumGrid, build_spectrum_state, first_fit_slot, reserve
 from .exposure import oms_routing_assets
 
@@ -114,11 +115,13 @@ def _lightpath_forbidden(model: NetworkModel, lp, forbidden_assets: FrozenSet[st
     return bool((model.lightpath_assets(lp) | nodes) & forbidden_assets)
 
 
-def _residual_gbps(model: NetworkModel, lp, load: Dict[str, float]) -> float:
-    """Derived capacity of the lightpath's bound IP link(s) minus current load.
+def _residual_gbps(model: NetworkModel, lp, load: Dict[Tuple[str, str], float],
+                   from_site: str) -> float:
+    """Derived capacity of the lightpath's bound IP link(s) minus the load already
+    leaving *from_site*, one of its two ends: each direction has the full rate.
     A lightpath with no IP link bound yields its full mode rate (margin-gated).
 
-    `load` is the committed-load-per-IP-link map, built ONCE by the caller and
+    `load` is the committed load per direction of each IP link, built ONCE by the caller and
     passed in — rebuilding it per lightpath is O(L·S) (S5-8/S7-8).
 
     Over multiple bound IP links we take the **min** residual (the bottleneck),
@@ -145,7 +148,10 @@ def _residual_gbps(model: NetworkModel, lp, load: Dict[str, float]) -> float:
             cap = model.ip_link_capacity_gbps(ip_id)   # 0.0 when margin<0
         except LookupError:
             cap = 0.0   # no QoT recorded yet -- treat as no residual capacity
-        residual = min(residual, cap - load.get(ip_id, 0.0))
+        link = model.get_ip_link(ip_id)
+        router = next(r for r in (link.a_router, link.z_router)
+                      if model.get_router(r).site == from_site)
+        residual = min(residual, cap - load[ip_id, router])
     return residual
 
 
@@ -225,8 +231,8 @@ def build_layered_graph(
     bidirectional, and so is the IP link riding it.
 
     Residual capacity is what neither working traffic nor protection reservations have
-    claimed. `rerouting`/`replaces_protection` leave out the service being routed (see
-    ip_routing.committed_load_per_link).
+    claimed in that direction. `rerouting`/`replaces_protection` leave out the service
+    being routed (see ip_routing.committed_load_per_direction).
 
     `min_residual_gbps` additionally prunes any LPE edge whose lightpath's
     residual capacity is below this threshold -- capacity checked DURING graph
@@ -243,15 +249,15 @@ def build_layered_graph(
     parallel fibers to one route per class (S7-13). Mirrors the flat OMS solver's
     MultiDiGraph (S6-4). Parallel lightpaths on the same access hop stay distinct
     for the same reason."""
-    from .ip_routing import committed_load_per_link
+    from .ip_routing import committed_load_per_direction
     forbidden_assets = frozenset(forbidden_assets) | model.failed_assets()
     grid = grid or SpectrumGrid.default()
     g: nx.MultiDiGraph = nx.MultiDiGraph()
     spectrum = build_spectrum_state(model, grid)
     # Build the committed-load map once (S5-8/S7-8): _residual_gbps used to rebuild
     # it per lightpath (O(L·S)); it's loading-state-wide, so hoist it out of the loop.
-    load = committed_load_per_link(model, rerouting=rerouting,
-                                   replaces_protection=replaces_protection)
+    load = committed_load_per_direction(model, rerouting=rerouting,
+                                        replaces_protection=replaces_protection)
 
     # forbidden OMS: any OMS whose asset set / endpoints intersect forbidden_assets
     def _oms_forbidden(oms) -> bool:
@@ -268,19 +274,19 @@ def build_layered_graph(
     for lp in model.list_lightpaths():
         if _lightpath_forbidden(model, lp, forbidden_assets):
             continue
-        residual = _residual_gbps(model, lp, load)
-        if residual <= 0.0:
-            continue
-        if residual < min_residual_gbps:
-            # Capacity checked DURING routing, not after. _W_LPE is the cheapest
-            # weight in the graph, so a lightpath that cannot carry the demand
-            # would otherwise be returned first by Yen's and then clamped to its
-            # residual by `restored = min(demand, groom_cap, new_cap)` -- a
-            # systematic degraded pick. Callers that WANT degraded options
-            # (route_service, restoration) leave this at the 0.0 default.
-            continue
         u, v = _lightpath_endpoints(model, lp)
         for a, b in ((u, v), (v, u)):
+            residual = _residual_gbps(model, lp, load, a)
+            if residual <= 0.0:
+                continue
+            if residual < min_residual_gbps:
+                # Capacity checked DURING routing, not after. _W_LPE is the cheapest
+                # weight in the graph, so a lightpath that cannot carry the demand
+                # would otherwise be returned first by Yen's and then clamped to its
+                # residual by `restored = min(demand, groom_cap, new_cap)` -- a
+                # systematic degraded pick. Callers that WANT degraded options
+                # (route_service, restoration) leave this at the 0.0 default.
+                continue
             g.add_edge((ACCESS, a), (ACCESS, b), key=lp.id,
                        kind="LPE", lightpath_id=lp.id, residual_gbps=residual,
                        weight=_W_LPE)
@@ -387,6 +393,9 @@ class Placement:
     new_lightpaths: Tuple[NewLightpathRun, ...]
     restored_gbps: float
     shortfall_gbps: float
+    # The site at which the route enters each reused lightpath, in the same order. It
+    # tells the direction, and so which of the lightpath's two loads the route adds to.
+    reused_from: Tuple[str, ...] = ()
 
 
 # Enumeration budget: walk up to _PATH_BUDGET simple paths per policy, keeping
@@ -443,10 +452,11 @@ def _collapse_to_simple(h: nx.MultiDiGraph) -> nx.DiGraph:
 
 def _parse_paths(
     g: nx.MultiDiGraph, path: List,
-) -> Iterator[Tuple[List[str], List[Tuple[Tuple[str, ...], int, str, str]]]]:
-    """Expand an access->access *vertex* path into every concrete
-    (reused_lightpath_ids, new_runs) it realises, choosing among parallel edges per
-    hop. On a MultiDiGraph a single node path may correspond to several routes when
+) -> Iterator[Tuple[List[Tuple[str, str, float]],
+                    List[Tuple[Tuple[str, ...], int, str, str]]]]:
+    """Expand an access->access *vertex* path into every concrete (reused, new_runs) it
+    realises, reused being (lightpath id, site entered at, residual_gbps that way),
+    choosing among parallel edges per hop. On a MultiDiGraph a single node path may correspond to several routes when
     parallel OMS (or parallel lightpaths) share an ordered vertex pair (S7-13) —
     `nx.shortest_simple_paths` yields node paths only, so the per-hop choice is
     re-expanded here (mirrors the flat solver's `itertools.product`).
@@ -462,7 +472,7 @@ def _parse_paths(
     hops = list(zip(path, path[1:]))
     per_hop = [list(g.get_edge_data(a, b).values()) for a, b in hops]
     for combo in itertools.product(*per_hop):
-        reused: List[str] = []
+        reused: List[Tuple[str, str, float]] = []
         new_runs: List[Tuple[Tuple[str, ...], int, str, str]] = []
         cur_oms: List[str] = []
         cur_cls: Optional[int] = None
@@ -471,7 +481,7 @@ def _parse_paths(
         for (a, b), d in zip(hops, combo):
             kind = d.get("kind")
             if kind == "LPE":
-                reused.append(d["lightpath_id"])
+                reused.append((d["lightpath_id"], a[1], d["residual_gbps"]))
             elif kind == "WLE":
                 cur_oms.append(d["oms_id"])
                 cur_cls = d["class_id"]
@@ -489,16 +499,8 @@ def _parse_paths(
         yield reused, new_runs
 
 
-def _bottleneck_residual(g: nx.MultiDiGraph, reused: List[str]) -> float:
-    """Min residual_gbps across the reused LPE edges (inf if none reused)."""
-    if not reused:
-        return float("inf")
-    by_lp = {d["lightpath_id"]: d["residual_gbps"]
-             for _, _, d in g.edges(data=True) if d.get("kind") == "LPE"}
-    return min(by_lp[lp] for lp in reused)
-
-
 def _assign_slots(
+    model: NetworkModel,
     new_runs: List[Tuple[Tuple[str, ...], int, str, str]],
     spectrum: Dict[str, int], grid: SpectrumGrid,
 ) -> Optional[List[int]]:
@@ -526,7 +528,7 @@ def _assign_slots(
         slot = first_fit_slot(spectrum, oms_seq, grid, extra_state=taken)
         if slot is None:
             return None
-        reserve(taken, oms_seq, slot)
+        reserve(model, taken, oms_seq, slot)
         out.append(slot)
     return out
 
@@ -597,7 +599,8 @@ def place_demands(
                 if truncation is not None:
                     truncation["hit"] = True
                 break
-            key = (tuple(reused), tuple(oms_seq for oms_seq, _, _, _ in new_runs))
+            key = (tuple(lp_id for lp_id, _, _ in reused),
+                   tuple(oms_seq for oms_seq, _, _, _ in new_runs))
             if key in seen:
                 dedup_hits += 1
                 continue     # a layer-variant of an already-seen route: does NOT
@@ -607,7 +610,7 @@ def place_demands(
                              # never fires; a rising count means the network is
                              # approaching saturation.
             seen.add(key)
-            slots = _assign_slots(new_runs, spectrum, grid)
+            slots = _assign_slots(model, new_runs, spectrum, grid)
             if slots is None:
                 continue     # no wavelength available: infeasible, not "examined" --
                              # burning budget here would let a saturated corridor
@@ -639,7 +642,7 @@ def place_demands(
                 loading = _build_loading(grid, spectrum, oms_seq, lam, ref_mode,
                                          fill_policy)
                 if fill_policy is not FillPolicy.FULL:
-                    oms_set = set(oms_seq)
+                    oms_set = set(two_way_lines(model, oms_seq))
                     sibling_lams = {
                         slots[j]
                         for j, (sib_oms_seq, _sib_cls, _, _) in enumerate(new_runs)
@@ -671,15 +674,16 @@ def place_demands(
                 new_cap = min(new_cap, mode.bitrate_gbps)
             if not feasible:
                 continue
-            groom_cap = _bottleneck_residual(g, reused)
+            groom_cap = min((residual for _, _, residual in reused), default=float("inf"))
             restored = min(demand_gbps, groom_cap, new_cap)
             if restored <= 0.0:
                 continue
             placement = Placement(
-                reused_lightpaths=tuple(reused),
+                reused_lightpaths=tuple(lp_id for lp_id, _, _ in reused),
                 new_lightpaths=tuple(realized),
                 restored_gbps=restored,
                 shortfall_gbps=max(0.0, demand_gbps - restored),
+                reused_from=tuple(site for _, site, _ in reused),
             )
             out.append(placement)
             if stop_when is not None and stop_when(placement):

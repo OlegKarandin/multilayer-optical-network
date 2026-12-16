@@ -16,13 +16,15 @@ from typing import Dict, List, Optional, Tuple
 
 from ..gnpy_adapter.adapter import recompute_qot_under_loading
 from .ip_routing import (
-    simulate_ip_routing, offered_load_per_link, reserved_capacity_per_link,
+    directions_crossed, simulate_ip_routing, offered_load_per_direction,
+    reserved_per_direction,
 )
 from .network import NetworkModel
+from .optical_network import two_way_lines
 from .plan import Plan, PlanError, apply_op, service_oms_sequence
 from .qot_results import QoTResultStore
 from .solvers import check_disjointness
-from .spectrum import SpectrumGrid, free_slots_along
+from .spectrum import SpectrumGrid, free_slots_along, reserve
 from .whatif import loading_from_model
 
 
@@ -151,12 +153,14 @@ def _spectrum_clash_findings(model: NetworkModel) -> List[_Finding]:
             slot = grid.slot_of(lp.center_freq_hz)
         except ValueError:
             continue
-        for oms_id in lp.oms_sequence:
-            state[oms_id] = state.get(oms_id, 0) | (1 << slot)
+        reserve(model, state, lp.oms_sequence, slot)
+        for oms_id in two_way_lines(model, lp.oms_sequence):
             occ.setdefault((oms_id, slot), []).append(lp.id)
     out: List[_Finding] = []
     for (oms_id, slot), lps in occ.items():
-        if len(lps) > 1:
+        # A clash shows on a line and on its return line. Report it once, on the line the
+        # first lightpath by name crosses.
+        if len(lps) > 1 and oms_id in model.get_lightpath(min(lps)).oms_sequence:
             # Per clashing lightpath, the slots free on EVERY OMS of its path. A
             # lightpath's own (clash) slot is occupied in `state`, so it is
             # correctly absent from its own candidates. Empty list => path
@@ -181,15 +185,19 @@ def _ip_findings(model: NetworkModel, dropped_tolerance_gbps: float) -> List[_Fi
     util_by_link = {u.ip_link_id: u for u in res.utilizations}
     for link_id in res.congested_links:
         u = util_by_link[link_id]
-        out.append((ViolationType.IP_LINK_OVERLOAD, link_id, {
-            "utilization": u.utilization,
-            "offered_gbps": u.offered_gbps,
-            "capacity_gbps": u.capacity_gbps,
-            # Distinct key from PROTECTION_OVERSUBSCRIBED's "overflow_gbps" -- the
-            # two use different formulas (offered-capacity here vs.
-            # working+reserved-capacity there); see the Violation docstring.
-            "offload_gbps": u.offered_gbps - u.capacity_gbps,   # how much to offload
-        }))
+        for router, offered in u.offered_from.items():
+            if offered <= u.capacity_gbps:
+                continue
+            out.append((ViolationType.IP_LINK_OVERLOAD, link_id, {
+                "from_router": router,               # the overloaded direction
+                "utilization": offered / u.capacity_gbps,
+                "offered_gbps": offered,
+                "capacity_gbps": u.capacity_gbps,
+                # Distinct key from PROTECTION_OVERSUBSCRIBED's "overflow_gbps" -- the
+                # two use different formulas (offered-capacity here vs.
+                # working+reserved-capacity there); see the Violation docstring.
+                "offload_gbps": offered - u.capacity_gbps,   # how much to offload
+            }))
     # simulate_ip_routing is failover-aware: it already classifies every lost
     # service (link_down / link_removed / unrouted) and excludes those restored
     # onto protection. Just gate the aggregate lost demand on the tolerance.
@@ -277,37 +285,43 @@ def _protection_viability_findings(model: NetworkModel) -> List[_Finding]:
 
 
 def _protection_oversubscription_findings(model: NetworkModel) -> List[_Finding]:
-    """1:1 admission (endpoint, never transient): a link must hold its working
-    traffic PLUS the full protection reservation of every service protected over
+    """1:1 admission (endpoint, never transient): each direction of a link must hold its
+    working traffic PLUS the full protection reservation of every service protected over
     it (dedicated, summed across services). working_load + reserved > capacity
     means the reserved failover capacity is not actually guaranteed — the link is
     oversubscribed. This enforcement is what lets _protection_viability_findings
     keep its cheap nominal check (no contention is possible once this passes)."""
-    working = offered_load_per_link(model)          # working-only nominal load
-    reserved = reserved_capacity_per_link(model)
+    working = offered_load_per_direction(model)     # working-only nominal load
+    reserved = reserved_per_direction(model)
     out: List[_Finding] = []
     for link in model.list_ip_links():
         try:
             cap = model.ip_link_capacity_gbps(link.id)
         except (KeyError, LookupError):
             continue                                 # unknown capacity: not assessable here
-        committed = working[link.id] + reserved[link.id]
+        if cap <= 0:
+            continue                                 # down: PROTECTION_NOT_VIABLE's case
         # Gate on a GENUINE reservation: with reserved == 0, `committed > cap`
         # collapses to `working > cap`, a plain capacity overload that
         # IP_LINK_OVERLOAD already reports (via simulate_ip_routing's congestion
         # check). Without this gate this violation double-reports that overload
         # under the wrong type, implying a protection reservation that doesn't
         # exist (audit finding: PROTECTION_OVERSUBSCRIBED firing with reserved=0).
-        if cap > 0 and reserved[link.id] > 0 and committed > cap:
-            reservers = sorted(svc.id for svc in model.list_services()
-                               if link.id in svc.protection_path)
-            out.append((ViolationType.PROTECTION_OVERSUBSCRIBED, link.id, {
-                "working_gbps": working[link.id],
-                "reserved_gbps": reserved[link.id],
-                "capacity_gbps": cap,
-                "overflow_gbps": committed - cap,
-                "reserving_services": reservers,
-            }))
+        for router in (link.a_router, link.z_router):
+            direction = (link.id, router)
+            committed = working[direction] + reserved[direction]
+            if reserved[direction] > 0 and committed > cap:
+                reservers = sorted(
+                    svc.id for svc in model.list_services()
+                    if direction in directions_crossed(model, svc, svc.protection_path))
+                out.append((ViolationType.PROTECTION_OVERSUBSCRIBED, link.id, {
+                    "from_router": router,           # the oversubscribed direction
+                    "working_gbps": working[direction],
+                    "reserved_gbps": reserved[direction],
+                    "capacity_gbps": cap,
+                    "overflow_gbps": committed - cap,
+                    "reserving_services": reservers,
+                }))
     return out
 
 
@@ -480,20 +494,21 @@ def validate_plan(
 
     final_index = len(per_state) - 1
     final_findings, final_checked_types = per_state[final_index]
-    final_keys = {(t, a) for (t, a, _) in final_findings}
+    # An overload names the direction it is in; the other direction is another finding.
+    final_keys = {(t, a, d.get("from_router")) for (t, a, d) in final_findings}
 
     violations: List[Violation] = []
     for idx, (findings, _checked) in enumerate(per_state):
         for (t, a, d) in findings:
             # Only call an earlier finding transient when the final state
             # actually EVALUATED that finding type and came back clean for
-            # (t, a). If the final state short-circuited that check (e.g. its
+            # this asset and direction. If the final state short-circuited that check (e.g. its
             # own spectrum clash skipped QoT/IP evaluation), whether the earlier
             # finding still holds there is undetermined -- default to NOT
             # transient rather than falsely reporting it resolved.
             transient = (idx != final_index
                          and t in final_checked_types
-                         and (t, a) not in final_keys)
+                         and (t, a, d.get("from_router")) not in final_keys)
             violations.append(Violation(t, idx, a, transient, d))
 
     # Endpoint properties of the committed plan (never transient): disjointness

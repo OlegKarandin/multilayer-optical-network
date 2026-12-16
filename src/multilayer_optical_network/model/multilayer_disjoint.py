@@ -133,17 +133,22 @@ def search_pairs(model: NetworkModel, qot, g, *, src: str, dst: str, demand_gbps
     return PairSearch(pairs, bool(routes), not truncation)
 
 
+def _directions(placement: Placement) -> Tuple[Tuple[str, str], ...]:
+    """(lightpath, site entered at) for each lightpath the placement reuses."""
+    return tuple(zip(placement.reused_lightpaths, placement.reused_from, strict=True))
+
+
 def _usable_pairs(model, qot, g, pairs: Iterable[PlacementPair], demand_gbps: float,
                   grid: SpectrumGrid, fill_policy: FillPolicy) -> Iterator[PlacementPair]:
     """The pairs whose two legs can exist at the same time. Each leg was placed as if
     alone; legs that overlap (best effort, or a basis that ignores the shared span) may
-    want the same wavelength or the same spare capacity."""
+    want the same wavelength, or the same spare capacity in the same direction."""
     spectrum = build_spectrum_state(model, grid)
-    residual = {d["lightpath_id"]: d["residual_gbps"] for _, _, d in lpe_edges(g)}
+    residual = {(d["lightpath_id"], u[1]): d["residual_gbps"] for u, _, d in lpe_edges(g)}
     for pair in pairs:
-        both = set(pair.working.reused_lightpaths) & set(pair.protection.reused_lightpaths)
+        both = set(_directions(pair.working)) & set(_directions(pair.protection))
         booked = pair.working.restored_gbps + pair.protection.restored_gbps
-        if any(booked > residual[lp] for lp in both):
+        if any(booked > residual[direction] for direction in both):
             continue
         protection = _clear_of(model, qot, pair.working, pair.protection, spectrum,
                                residual, demand_gbps, grid, fill_policy)
@@ -152,14 +157,15 @@ def _usable_pairs(model, qot, g, pairs: Iterable[PlacementPair], demand_gbps: fl
 
 
 def _clear_of(model, qot, working: Placement, protection: Placement,
-              spectrum: Dict[str, int], residual: Dict[str, float], demand_gbps: float,
-              grid: SpectrumGrid, fill_policy: FillPolicy) -> Optional[Placement]:
+              spectrum: Dict[str, int], residual: Dict[Tuple[str, str], float],
+              demand_gbps: float, grid: SpectrumGrid,
+              fill_policy: FillPolicy) -> Optional[Placement]:
     """*protection* on wavelengths *working* does not use, or None if there are none.
     A run that has to move is re-evaluated, since GSNR depends on the wavelength."""
     from .allocation import _best_feasible_mode, _build_loading
     taken: Dict[str, int] = {}
     for run in working.new_lightpaths:
-        reserve(taken, run.oms_sequence, run.lam)
+        reserve(model, taken, run.oms_sequence, run.lam)
     if not any(taken.get(oms, 0) >> run.lam & 1
                for run in protection.new_lightpaths for oms in run.oms_sequence):
         return protection
@@ -178,9 +184,9 @@ def _clear_of(model, qot, working: Placement, protection: Placement,
                 return None
             run = replace(run, lam=slot, mode_id=mode.id, gsnr_db=gsnr,
                           bitrate_gbps=mode.bitrate_gbps, gsnr_estimated=estimated)
-        reserve(taken, run.oms_sequence, slot)
+        reserve(model, taken, run.oms_sequence, slot)
         runs.append(run)
     restored = min(demand_gbps, *(r.bitrate_gbps for r in runs),
-                   *(residual[lp] for lp in protection.reused_lightpaths))
+                   *(residual[direction] for direction in _directions(protection)))
     return replace(protection, new_lightpaths=tuple(runs), restored_gbps=restored,
                    shortfall_gbps=max(0.0, demand_gbps - restored))

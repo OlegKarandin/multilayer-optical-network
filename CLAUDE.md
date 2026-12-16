@@ -104,7 +104,8 @@ is a plausible wrong number. Three couplings must stay explicit:
 
 1. **IP link = lightpath**, both directions of lookup. Provisioning a
    lightpath brings its IP link up; tearing it down brings it down.
-2. **Capacity = f(mode)**, gated by margin ≥ 0 (above).
+2. **Capacity = f(mode)**, gated by margin ≥ 0 (above). Each direction of an IP link has
+   the full rate, so load, reservations and spare capacity are counted per direction.
 3. **Grooming map: demand → lightpaths.** This is what answers "which services
    ride this lightpath" (`get_affected_services`) and makes IP reroute and
    groom-away restoration possible.
@@ -160,6 +161,11 @@ couplings directly. Any change touching modes, lightpaths or grooming needs one.
 - **No ROADM-less transceivers, even in tests.** Every OMS endpoint resolves to
   a registered `roadm_<node>`. Use `testing.add_bidir_span` rather than a bare
   amp+fiber OMS.
+- **A lightpath is two signals, one each way.** It occupies its wavelength on the
+  return lines too. Code that books a slot or compares lines goes through
+  `two_way_lines` (`optical_network.py`) or `spectrum.reserve`; because every booking
+  covers both directions, reading a path's own lines is enough to find a free slot.
+  Parallel lines between two sites cannot be paired, so only the line crossed is booked.
 - **Parallel OMS need a `MultiDiGraph`.** NetworkX's `shortest_simple_paths`
   doesn't support multigraphs, so solvers collapse to a simple graph and
   re-expand parallel edges. Path enumeration in `solvers.py` is fragile: any

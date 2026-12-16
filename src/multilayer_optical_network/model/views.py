@@ -220,20 +220,22 @@ def allocation_result_dict(res) -> Dict[str, Any]:
 
 
 def ip_topology_dict(model: NetworkModel) -> Dict[str, Any]:
-    load = _ipr.offered_load_per_link(model)
+    load = _ipr.offered_load_per_direction(model)
     links = []
     for link in model.list_ip_links():
         try:
             cap = model.ip_link_capacity_gbps(link.id)
         except LookupError:
             cap = None
+        load_from = {r: load[link.id, r] for r in (link.a_router, link.z_router)}
         links.append({
             "id": link.id,
             "a_router": link.a_router,
             "z_router": link.z_router,
             "lightpath_id": link.lightpath_id,
             "capacity_gbps": cap,
-            "load_gbps": load[link.id],
+            "load_gbps": max(load_from.values()),      # the busier direction
+            "load_from": load_from,                    # by the router it leaves from
         })
     return {
         "routers": [_router(r) for r in model._routers.values()],
@@ -254,7 +256,8 @@ def ip_routing_result_dict(res) -> Dict[str, Any]:
         "utilizations": [
             {
                 "ip_link_id": u.ip_link_id,
-                "offered_gbps": u.offered_gbps,
+                "offered_gbps": u.offered_gbps,        # the busier direction
+                "offered_from": u.offered_from,        # by the router it leaves from
                 "capacity_gbps": u.capacity_gbps,
                 "utilization": u.utilization,
                 "down": u.down,

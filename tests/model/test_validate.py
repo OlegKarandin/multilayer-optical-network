@@ -232,7 +232,7 @@ def test_protection_oversubscribed_when_working_plus_reserved_exceeds_cap():
 def test_protection_oversubscribed_does_not_fire_with_zero_reservation():
     # Finding 2: two services both WORKING over ipCD (450 total) exceed its 400
     # cap; no service reserves ipCD as protection (reserved == 0 per
-    # reserved_capacity_per_link's real semantics -- it only sums
+    # reserved_per_direction's real semantics -- it only sums
     # protection_path demand, and nothing here has a protection_path at all).
     # Before the fix, `committed = working + 0 > cap` still fired
     # PROTECTION_OVERSUBSCRIBED, double-reporting a plain capacity overload

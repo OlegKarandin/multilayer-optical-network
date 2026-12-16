@@ -200,7 +200,7 @@ def test_validation_report_dict_flattens_detail_for_every_violation_type():
             "retune_candidates": {"lp1": [4], "lp2": []},
         }), SpectrumClashViolation),
         (Violation(ViolationType.IP_LINK_OVERLOAD, 0, "ipAB", False, {
-            "utilization": 1.1, "offered_gbps": 110.0, "capacity_gbps": 100.0,
+            "from_router": "rA", "utilization": 1.1, "offered_gbps": 110.0, "capacity_gbps": 100.0,
             "offload_gbps": 10.0,
         }), IpLinkOverloadViolation),
         (Violation(ViolationType.DROPPED_TRAFFIC, 0, "svc1", False, {
@@ -215,8 +215,8 @@ def test_validation_report_dict_flattens_detail_for_every_violation_type():
             "dead_links": ["ipCD"], "bottleneck_link": None,
         }), ProtectionNotViableViolation),
         (Violation(ViolationType.PROTECTION_OVERSUBSCRIBED, 0, "ipAB", False, {
-            "working_gbps": 60.0, "reserved_gbps": 50.0, "capacity_gbps": 100.0,
-            "overflow_gbps": 10.0, "reserving_services": ["svc1", "svc2"],
+            "from_router": "rA", "working_gbps": 60.0, "reserved_gbps": 50.0,
+            "capacity_gbps": 100.0, "overflow_gbps": 10.0, "reserving_services": ["svc1", "svc2"],
         }), ProtectionOversubscribedViolation),
         (Violation(ViolationType.INVALID_PLAN, 0, None, False, {
             "message": "unknown op 'frobnicate'", "op_index": 2,

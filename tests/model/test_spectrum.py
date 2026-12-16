@@ -82,7 +82,7 @@ def test_reserve_then_blocks_that_slot():
     g = _grid()
     n = _model()
     state = build_spectrum_state(n, g)
-    reserve(state, ("oms-north",), 5)
+    reserve(n, state, ("oms-north",), 5)
     assert first_fit_slot(state, ("oms-north",), g) == 0
     fr = check_spectrum_feasibility(n, ("oms-north",), 5, grid=g, extra_state=state)
     assert fr.feasible is False

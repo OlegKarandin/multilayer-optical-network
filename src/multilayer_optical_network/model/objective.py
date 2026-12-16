@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
 from .network import NetworkModel
-from .spectrum import SpectrumGrid, build_spectrum_state
+from .spectrum import SpectrumGrid
 from .ip_routing import simulate_ip_routing
 from .whatif import margin_threshold_sweep
 from .plan import apply_op, ProvisionLightpath, RerouteService
@@ -62,10 +62,8 @@ def evaluate_objective(model: NetworkModel, weights: Optional[Dict[str, float]] 
     it is not a per-demand priority (that's solve_allocation's `weights`, a
     different meaning of the same parameter name)."""
     w = weights or {}
-    grid = SpectrumGrid.default()
-
-    spectrum_used = sum(bin(mask).count("1")
-                        for mask in build_spectrum_state(model, grid).values())
+    # Spans times wavelengths; both directions of a span count as one.
+    spectrum_used = sum(len(lp.oms_sequence) for lp in model.list_lightpaths())
 
     tp = 2.0 * len(model.list_lightpaths())
     if spare_transponders is not None:

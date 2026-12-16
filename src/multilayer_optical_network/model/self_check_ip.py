@@ -189,8 +189,7 @@ def _new_clashes(model: "NetworkModel", paths: Iterable[_Path]) -> Iterator[Brok
            for path in paths for i, run in enumerate(path.new)
            if run.slot is not None and _connects(model, run)}
     return self_check.wavelength_clashes(
-        model, {**_lit(model), **new}, new,
-        both_directions=self_check.WAVELENGTH_TAKEN_IN_BOTH_DIRECTIONS)
+        model, {**_lit(model), **new}, new)
 
 
 def _shared(model: "NetworkModel", a: _Path, b: _Path, ends: Tuple[str, str], basis: str,
@@ -309,8 +308,7 @@ def allocation_rules(call: Mapping, answer) -> Iterator[BrokenRule]:
         if hit:
             yield BrokenRule(Rule.FORBIDDEN_ASSET, lp.id, {"assets": tuple(sorted(hit))})
     yield from self_check.wavelength_clashes(
-        after, _lit(after), {lp.id for lp in new},
-        both_directions=self_check.WAVELENGTH_TAKEN_IN_BOTH_DIRECTIONS)
+        after, _lit(after), {lp.id for lp in new})
     yield from _new_overloads(before, after, result)
 
 
@@ -355,8 +353,7 @@ def _crossings(model: "NetworkModel", svc: "Service",
 
 def overloads(model: "NetworkModel") -> Iterator[BrokenRule]:
     """Links that working traffic plus reservations fill beyond the lightpath's full rate,
-    counted separately for each direction (decided 2026-12-15; the validator still adds the
-    two directions up, so it may report an overload that this does not)."""
+    counted separately for each direction."""
     load: Dict[Tuple[str, bool], float] = {}
     for svc in model._services.values():
         for path in (svc.working_path, svc.protection_path):
