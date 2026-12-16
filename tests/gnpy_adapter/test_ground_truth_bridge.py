@@ -30,17 +30,16 @@ def _mode():
 def _toy_model_synthesized() -> NetworkModel:
     """Model whose synthesized GNPy network mirrors the (symmetric) toy_2span.json.
 
-    Uses fresh UIDs (not the legacy toy_2span names) so build_gnpy_network
+    Uses its own UIDs (not the toy_2span names) so build_gnpy_network
     constructs the GNPy graph from scratch without loading a topology file.
     The line system matches toy_2span.json exactly:
       trx_A -> ROADM_A -> booster -> fiber(80 km) -> ILA -> fiber(80 km)
             -> preamp -> ROADM_Z -> trx_Z
 
-    Both ends terminate at a ROADM (S3-11 Option B): a bare transceiver on the
+    Both ends terminate at a ROADM: a bare transceiver on the
     line is not a real topology. The OMS endpoints are node ids that resolve to
-    roadm_A (add, chain[0]) and roadm_Z (drop, appended by C2 Step B via
-    _roadm_successor); trx_A/trx_Z are explicitly registered, so synthesis never
-    needs the removed synthetic-transceiver fallback.
+    roadm_A (add, chain[0]) and roadm_Z (drop, appended via _roadm_successor);
+    trx_A/trx_Z are explicitly registered.
     """
     n = NetworkModel(modes=ModeRegistry([_mode()]))
     n.register_fiber_type(FiberType(type_variety="SSMF", loss_coef_db_per_km=0.2))

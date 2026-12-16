@@ -1,14 +1,14 @@
-"""Finding A: the harvest key is content-addressed on PHYSICS ONLY.
+"""The harvest key is content-addressed on PHYSICS ONLY.
 
 A bidirectional link is two physically distinct fiber runs, but on an
 undamaged span they carry identical parameters and GNPy is deterministic, so
-forward and backward propagate to the same GSNR exactly (delta 0.00e+00,
-docs/2026-08-20-allocation-qot-performance-findings.md section 4). Keying the
-harvest on physics instead of ids collapses those two propagations into one.
+forward and backward propagate to the same GSNR exactly (measured difference: 0).
+Keying the harvest on physics instead of ids collapses those two propagations
+into one.
 
-CLAUDE.md's per-direction contract survives untouched, and this file proves
-it: an asymmetric impairment makes the two directions' physical parts diverge
-and the key splits again with no invalidation logic.
+CLAUDE.md's per-direction contract holds all the same: an asymmetric impairment
+makes the two directions' physical parts diverge and the key splits with no
+invalidation logic.
 """
 import dataclasses
 
@@ -108,9 +108,9 @@ def _unpaired_model():
 
 
 def test_unpaired_reverse_never_aliases_forward():
-    """With `direction` gone from the harvest key, the old silent fall-back to
-    the forward sequence would serve a forward answer to a request
-    _propagate_loading is required to reject."""
+    """`direction` is not in the harvest key, so a fall-back to the forward sequence
+    would serve a forward answer to a request _propagate_loading is required to
+    reject."""
     m = _unpaired_model()
     fwd = harvest_cache_key(m, ("oms_A_B",), Direction.FORWARD, MODE)
     bwd = harvest_cache_key(m, ("oms_A_B",), Direction.BACKWARD, MODE)
@@ -118,16 +118,11 @@ def test_unpaired_reverse_never_aliases_forward():
 
 
 # ---------------------------------------------------------------------------
-# Whole-branch review, Finding 3(a): the aliasing constraint, proven against
-# real GNPy on two DIFFERENT paths.
-#
-# Global Constraints: "where a cache key is widened to alias two requests, a
-# test must prove the two requests produce identical physics."
-# test_per_direction.py covers forward-vs-backward of ONE path. Dropping
-# `oms_sequence` widens the key further -- two DISTINCT, non-overlapping OMS
-# chains alias whenever their physical parameters match -- and nothing proved
-# GNPy actually returns the same numbers for that case. Every assertion above
-# is on key equality alone; this one propagates.
+# A cache key that treats two requests as one needs proof that their physics are the
+# same. The key holds no `oms_sequence`, so two DISTINCT, non-overlapping OMS chains share
+# an entry whenever their physical parameters match. The assertions above only compare
+# keys; this one propagates two different paths with real GNPy. (test_per_direction.py
+# covers forward versus backward of ONE path.)
 # ---------------------------------------------------------------------------
 
 def _twin_links_model():
@@ -197,13 +192,10 @@ def test_a_real_physical_difference_still_splits_the_two_paths():
 
 
 # ---------------------------------------------------------------------------
-# Whole-branch review, Finding 3(b): completeness guard on the projection.
-#
-# `_path_physical_fingerprint` used to embed the whole frozen dataclass, so a
-# new physics field was picked up automatically. It now projects field by
-# field, and a field added to any of these dataclasses without a matching edit
-# to the projection would silently drop out of the key -- a hit that returns a
-# confident wrong number. These two tests fail in exactly that case.
+# Completeness of the key. `_path_physical_fingerprint` lists physics fields one by one,
+# so a field added to one of these dataclasses without a matching edit there would
+# silently drop out of the key -- a hit that returns a confident wrong number. These two
+# tests fail in exactly that case.
 # ---------------------------------------------------------------------------
 
 # {dataclass: (fields the projection embeds, fields legitimately excluded)}.

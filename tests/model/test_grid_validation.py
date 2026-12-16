@@ -1,4 +1,4 @@
-"""S1-5: when a NetworkModel carries a SpectrumGrid, add_lightpath validates
+"""When a NetworkModel carries a SpectrumGrid, add_lightpath validates
 center_freq_hz against it at add-time (via grid.slot_of) instead of letting an
 off-grid frequency surface only at build_spectrum_state (routing time)."""
 import pytest

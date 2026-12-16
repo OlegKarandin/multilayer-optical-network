@@ -237,7 +237,7 @@ def test_placement_materializable_excludes_unbound_reused_lightpath():
 
 def test_route_service_unbound_reused_lightpath_returns_typed_not_raises(
         diamond_service_unbound_lightpath):
-    # Regression: a placement that grooms onto an IP-unbound lightpath must NOT
+    # A placement that grooms onto an IP-unbound lightpath must NOT
     # raise KeyError in apply_candidate; route_service returns a typed result
     # and no surviving candidate reuses the unbound lightpath.
     model, svc = diamond_service_unbound_lightpath
@@ -264,7 +264,7 @@ def test_placement_materializable_predicate():
 
 
 def test_routerless_waypoint_returns_typed_not_raises(diamond_service_routerless_waypoint):
-    # Regression: a split placement through a router-less pass-through ROADM must
+    # A split placement through a router-less pass-through ROADM must
     # NOT raise KeyError; route_service returns a typed result and every surviving
     # candidate's new-run endpoints are all router sites.
     model, svc = diamond_service_routerless_waypoint
@@ -319,9 +319,9 @@ def test_protected_best_effort_partial(diamond_service_shrunk):
 
 
 def test_route_service_threads_one_grid_through_layered_and_placement(monkeypatch):
-    """S7-12 fix: build_layered_graph and place_demands must share one
-    SpectrumGrid instance per route_service call, not two independently
-    defaulted ones that could desync if a non-default grid were ever used."""
+    """build_layered_graph and place_demands must share one
+    SpectrumGrid instance per route_service call, or their slot numbers could disagree
+    with a non-default grid."""
     import multilayer_optical_network.model.multilayer_graph as _mg
 
     n = _empty_net_model()
@@ -340,12 +340,10 @@ def test_route_service_threads_one_grid_through_layered_and_placement(monkeypatc
 
 
 def test_unprotected_scoring_planerror_is_dropped_not_raised(diamond_service, monkeypatch):
-    # Regression: score_candidate materializes a placement via the real apply_op
+    # score_candidate materializes a placement via the real apply_op
     # path and can raise PlanError on a bad/stale reference. route_service is a
-    # solver-menu tool (CLAUDE.md: typed results, never exceptions) -- before
-    # the fix, nothing between here and the MCP boundary caught this, so a
-    # single unscoreable candidate crashed the whole call instead of just being
-    # dropped from the menu.
+    # solver-menu tool (CLAUDE.md: typed results, never exceptions): a single
+    # unscoreable candidate must be dropped from the menu, not crash the call.
     import multilayer_optical_network.model.route_service as rs_mod
     from multilayer_optical_network.model.plan import PlanError
 

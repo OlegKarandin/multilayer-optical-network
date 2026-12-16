@@ -102,32 +102,24 @@ def test_merging_layers_loses_no_route_on_the_loaded_network(
 
 
 def test_merged_graph_is_much_smaller():
-    """The measured payoff on the packaged topology: one maximal layer instead of the
-    cap heuristic's several, and a graph that stays flat as the network fills."""
+    """On the packaged topology there is one maximal layer, so the graph stays small."""
     model = _german17()
     g = build_layered_graph(model)
     assert len(g.graph["slot_classes"]) == 1
-    assert g.number_of_nodes() < 60      # was 175 under the cap heuristic
+    assert g.number_of_nodes() < 60      # 17 sites x 3 vertices
 
 
 def _fill_first_fit(model, grid, *, fraction: float) -> None:
-    """Light lightpaths on first-fit slots along random-ish 2-hop routes until
+    """Light lightpaths on first-fit slots along 2-hop routes until
     `fraction` of (OMS, slot) pairs are occupied. Deterministic: OMS are walked in
     model order, no RNG.
 
-    Genuinely 2-hop, chaining each OMS `a` with the first continuator OMS `b`
-    sharing its dst node (`by_src[a.dst_node_id]`), because a 1-hop version (one
-    lightpath per single OMS, round-robin) provably CANNOT ever produce more than
-    one maximal signature here: first-fit on an independent single-OMS state always
-    fills each OMS's slots contiguously from 0, so every OMS's free set is a simple
-    suffix {k, k+1, ..., num_slots-1} for its own fill count k. Free-sets that are
-    all suffixes of the same axis are totally ordered by inclusion (a chain), and a
-    chain's dominance-maximal filter always collapses to exactly one top element —
-    confirmed empirically on this topology up to fraction=0.995, still 1 class, see
-    task-B4-report.md. Sharing OMS across 2-hop routes breaks that independence
-    (a slot free on `a` alone can still be blocked by `b`'s occupancy), which is
-    what makes several incomparable signatures possible, matching this function's
-    own original docstring text (2-hop) that the literal 1-hop code contradicted."""
+    Each OMS `a` is chained with the first OMS `b` that continues from its dst node. With
+    1-hop lightpaths there could never be more than one maximal signature: first-fit
+    fills each OMS from slot 0 up, so its free set is a suffix {k, ..., num_slots-1};
+    suffixes are ordered by inclusion, and the largest one contains all others (checked
+    here up to fraction=0.995: still 1 class). On a 2-hop route a slot free on `a` can be
+    blocked on `b`, which makes several incomparable signatures possible."""
     from multilayer_optical_network.model.assets import Lightpath
     from multilayer_optical_network.model.spectrum import (
         build_spectrum_state, first_fit_slot,

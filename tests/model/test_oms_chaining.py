@@ -1,4 +1,4 @@
-"""S1-4: add_lightpath must reject an OMS sequence that does not physically
+"""add_lightpath must reject an OMS sequence that does not physically
 chain (each OMS's dst_node must equal the next OMS's src_node). A gap or
 inversion otherwise passes silently and surfaces only at propagation time."""
 import pytest

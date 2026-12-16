@@ -1,18 +1,12 @@
-"""QoT diagnostics — Stage 4 diagnostics & guards (Steps E, F, G).
+"""Guards and diagnostics around one QoT computation.
 
-Step E (S4-1/A6): GNPy cannot run a single channel, so a helper is added at the far end
-of the band, inside it, with the channels kept ascending in frequency.
-
-Step F (S4-7/A5): the limiting-element diagnostic takes ``min`` over GSNR deltas
-*including* the first-noise ``inf → finite`` transition (``finite - inf = -inf``),
-so the first amplifier always wins and ``limiting_element_id`` is meaningless. The
-limiting element must be selected from finite (real degradation) deltas only. The
-field is live tool-surface (server.compute_qot / recompute / breakdown + views),
-so it is fixed to be correct, not dropped.
-
-Step G (S4-8): verification-only — a Transceiver predecessor of the first path
-element must exist for both the synthesized and the file-loaded toy topologies,
-else ``si`` enters the chain without tx_power initialisation.
+- GNPy cannot run a single channel, so a helper is added at the far end of the band,
+  inside it, with the channels kept ascending in frequency.
+- The limiting element is chosen among finite GSNR deltas only. The first noisy element
+  goes from +inf to a finite GSNR, a delta of -inf that would always win the ``min``.
+- A Transceiver predecessor of the first path element must exist for both the synthesized
+  and the file-loaded toy topologies, else ``si`` enters the chain without tx_power
+  initialisation.
 """
 import math
 
@@ -51,7 +45,7 @@ def _line_ab_model() -> "NetworkModel":
     return model_from_abstract_graph(graph, modes=ModeRegistry([mode]))
 
 
-# ----------------------------------------------------------------- Step E
+# ------------------------------------------------- the helper of a single channel
 @pytest.mark.parametrize("probe_freq, helper_freq", [
     (193.4e12, 196.0e12), (191.4e12, 196.0e12), (196.1e12, 191.5e12)])
 def test_the_helper_of_a_single_channel_is_at_the_far_end(probe_freq, helper_freq):
@@ -62,14 +56,10 @@ def test_the_helper_of_a_single_channel_is_at_the_far_end(probe_freq, helper_fre
         sorted((probe_freq, helper_freq)))
 
 
-# ----------------------------------------------------------------- Step F
+# ------------------------------------------------- limiting element
 def test_limiting_element_is_the_worst_finite_degradation():
-    """The limiting element must be the largest real (finite→finite) degradation.
-
-    Under the bug the first amplifier's ``inf → finite`` delta (= ``-inf``) always
-    wins the ``min`` and is reported as limiting. The corrected diagnostic ignores
-    the infinite first-noise transition and picks a finite-delta element.
-    """
+    """The limiting element must be the largest real (finite→finite) degradation, not the
+    first amplifier, whose ``inf → finite`` delta is ``-inf``."""
     model = _line_ab_model()
     store = QoTResultStore()
     loading = LoadingState((Channel(193.4e12, 100e9, None, MODE),))
@@ -84,7 +74,7 @@ def test_limiting_element_is_the_worst_finite_degradation():
     assert finite.index(min(finite)) > 0, "the worst must not simply be the first"
 
 
-# ----------------------------------------------------------------- Step G
+# ------------------------------------------------- launch transceiver
 def test_launch_transceiver_found_on_synthesized_topology():
     model = _line_ab_model()
     _eqpt, network = build_gnpy_network(model)

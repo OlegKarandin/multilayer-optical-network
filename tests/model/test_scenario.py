@@ -100,12 +100,10 @@ class ConstQot:
 def _fake_settle(qot):
     """GNPy-free settle stub: repopulate every lightpath's QoT via *qot* (the
     same evaluator the packer used at placement time) instead of skipping
-    settle outright. A bare no-op settle relied on add_lightpath never
-    invalidating a co-tenant's recorded QoT; now that a new lightpath on a
-    shared OMS correctly invalidates its neighbors' stale QoT (S1-7: NLI
-    changes for everyone on that fiber), an earlier-placed lightpath that later
-    gained a co-tenant would read 'unknown' at the end without a real settle
-    pass. This mirrors scenario._default_settle's job without touching GNPy."""
+    settle outright. Lighting a lightpath clears the recorded QoT of those sharing its
+    fiber (NLI changes for everyone on it), so without any settle pass
+    an earlier-placed lightpath that later gained a co-tenant could read 'unknown' at the
+    end. This mirrors scenario._default_settle's job without touching GNPy."""
     def _settle(work: NetworkModel) -> None:
         for lp in work.list_lightpaths():
             state = qot(oms_sequence=lp.oms_sequence, direction=Direction.FORWARD,
@@ -235,8 +233,7 @@ def test_pair_density_forwarded_to_generate_demands(monkeypatch):
 
 
 def test_pair_density_defaults_to_none(monkeypatch):
-    """Omitting the kwarg forwards `None` — today's full-matrix behavior is
-    preserved for existing callers."""
+    """Omitting the kwarg forwards `None`, which means a full demand matrix."""
     seen: list = []
     _spy_generate_demands(monkeypatch, seen)
     build_operating_network(
@@ -348,12 +345,9 @@ def test_german_17_end_to_end_real_adapter():
         "loadings. Asserting on `cache` alone cannot tell the difference.")
     # `cache` (QoTCache) only ever sees compute_qot calls, i.e. non-full-grid
     # probes. build_operating_network's default fill_policy=FillPolicy.FULL
-    # means every probe in this scenario is full-grid and now routes through
-    # harvest_cache's fast path instead (confirmed by
-    # tests/model/test_propagation_budget.py's harvest=69/compute=0 split for
-    # this same demand set) -- so QoTCache legitimately sees zero calls here.
-    # That is the intended effect of wiring harvest_cache in, not a bug, so it
-    # is reported rather than asserted on.
+    # means every probe in this scenario is full-grid and goes through
+    # harvest_cache -- so QoTCache legitimately sees zero calls here, and its count is
+    # reported rather than asserted on.
     total = cache.hits + cache.misses
     harvest_total = harvest_cache.hits + harvest_cache.misses
     if total:

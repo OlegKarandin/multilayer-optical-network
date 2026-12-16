@@ -59,7 +59,6 @@ def test_build_gnpy_network_returns_network_with_named_nodes():
     assert "fiber_0_1_0" in uids
 
 
-# --- Batch C7 ---------------------------------------------------------------
 
 
 def _model_with(*, roadm: ROADM, amp: Amplifier,
@@ -78,7 +77,7 @@ def _model_with(*, roadm: ROADM, amp: Amplifier,
 
 
 def test_amp_tilt_reaches_operational_tilt_target():
-    """S3-6: Amplifier.tilt_db must be emitted as operational.tilt_target."""
+    """Amplifier.tilt_db must be emitted as operational.tilt_target."""
     model = _model_with(roadm=ROADM(id="roadm_A"),
                         amp=Amplifier(id="amp_x", type_variety="advanced_toy",
                                       gain_db=20.0, nf_db=5.5, tilt_db=-1.5))
@@ -88,7 +87,7 @@ def test_amp_tilt_reaches_operational_tilt_target():
 
 
 def test_roadm_target_pch_out_db_is_per_instance():
-    """S3-5: ROADM.target_pch_out_db must reach the topology element, not the
+    """ROADM.target_pch_out_db must reach the topology element, not the
     hardcoded global -20."""
     model = _model_with(roadm=ROADM(id="roadm_A", target_pch_out_db=-17.0),
                         amp=Amplifier(id="amp_x", type_variety="advanced_toy",
@@ -99,7 +98,7 @@ def test_roadm_target_pch_out_db_is_per_instance():
 
 
 def test_roadm_add_drop_osnr_is_per_instance():
-    """S3-2 follow-up: ROADM.add_drop_osnr_db must reach the topology element,
+    """ROADM.add_drop_osnr_db must reach the topology element,
     not the hardcoded global 33.0."""
     model = _model_with(roadm=ROADM(id="roadm_A", add_drop_osnr_db=38.0),
                         amp=Amplifier(id="amp_x", type_variety="advanced_toy",
@@ -110,7 +109,7 @@ def test_roadm_add_drop_osnr_is_per_instance():
 
 
 def test_equipment_emits_one_fiber_entry_per_registered_type():
-    """S3-1: every registered FiberType must produce its own equipment Fiber entry
+    """Every registered FiberType must produce its own equipment Fiber entry
     with its dispersion/effective_area/pmd, not just a single hardcoded SSMF."""
     leaf = FiberType(type_variety="LEAF", loss_coef_db_per_km=0.22,
                      dispersion=4.2e-6, effective_area=72e-12, pmd_coef=1.0e-15)
@@ -131,7 +130,7 @@ def test_equipment_emits_one_fiber_entry_per_registered_type():
 
 
 def test_non_ssmf_fiber_builds_without_keyerror():
-    """S3-1: a second fiber variety must not raise KeyError in network_from_json."""
+    """A second fiber variety must not raise KeyError in network_from_json."""
     from multilayer_optical_network.gnpy_adapter.synthesize import build_gnpy_network
     model = model_from_abstract_graph({
         "nodes": [{"id": 0}, {"id": 1}],
@@ -144,10 +143,9 @@ def test_non_ssmf_fiber_builds_without_keyerror():
 
 
 def test_amps_share_one_documented_edfa_envelope_regardless_of_gain():
-    """S3-8: every synthesized advanced_model Edfa carries the SAME gain/power
+    """Every synthesized advanced_model Edfa carries the SAME gain/power
     envelope (gain_flatmax/gain_min/p_max) regardless of its per-instance gain_db.
-    Only NF and tilt vary per amp. Lock the single-envelope assumption as an
-    executable invariant and source the numbers from named constants, not literals.
+    Only NF and tilt vary per amp.
     """
     from multilayer_optical_network.gnpy_adapter.synthesize import (
         _EDFA_GAIN_FLATMAX_DB, _EDFA_GAIN_MIN_DB, _EDFA_P_MAX_DBM,
@@ -169,7 +167,7 @@ def test_amps_share_one_documented_edfa_envelope_regardless_of_gain():
 
 
 def test_unresolvable_oms_endpoint_raises():
-    """S3-11/S3-4: an OMS endpoint that is neither roadm_<id> nor a registered
+    """An OMS endpoint that is neither roadm_<id> nor a registered
     transceiver must raise, not silently synthesize a penalty-free Transceiver."""
     import pytest
     model = _model_with(roadm=ROADM(id="roadm_A"),

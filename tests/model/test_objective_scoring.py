@@ -73,14 +73,11 @@ def test_margin_negative_candidate_scores_dropped(diamond_service_lowgsnr):
 
 
 def test_score_pair_scratch_ids_do_not_collide_with_committed_protection_leg(diamond_service):
-    """Regression: score_pair used allocation.py's real committer prefix
-    ("prot") for its throwaway scoring clone, so scoring ANY new
-    protection-leg candidate for a service that already has a committed
-    protection leg (id lp-prot-{svc.id}-0, allocation.py's _pack naming)
-    raised PlanError("already exists") -- blocking route_service's
-    documented use for replanning an already-protected service's protection
-    leg (CLAUDE.md: reroute_service(which="protection") after a risk group
-    reveals correlation)."""
+    """score_pair must be able to score a NEW protection leg for a service that already
+    has a committed one (id lp-prot-{svc.id}-0, allocation.py's _pack naming): that is how
+    route_service replans a protection leg after a risk group reveals correlation. Its
+    scratch ids must therefore not use the committer's "prot" prefix, or provisioning
+    raises PlanError("already exists")."""
     model, svc = diamond_service   # empty net + one service svc-AB
     # A pre-existing committed protection leg, named exactly as allocation.py's
     # _pack would name a service's first (and only) protection run.
@@ -109,23 +106,13 @@ def test_score_pair_scratch_ids_do_not_collide_with_committed_protection_leg(dia
 
 def test_score_pair_counts_both_legs_margin_when_working_and_protection_share_an_oms(
         diamond_service):
-    """Final-review Fix round 2 residual: score_pair calls apply_candidate
-    (working leg) and provision_new_runs (protection leg) as two SEPARATE
-    calls on the same throwaway clone. Each call now re-seeds its OWN runs
-    before returning (Fix 1), but that only makes each call internally
-    consistent -- it does not protect one call's already-returned seed from
-    the OTHER call's later provisioning. When working and protection share a
-    physical OMS at different wavelengths (legal: same fiber, no NLI/SRLG
-    conflict at the frequency level; reachable under basis="physical" +
-    best_effort=True -- CLAUDE.md's degraded-restoration case -- or under any
-    relaxed basis like srlg/risk_group/union), provisioning the protection
-    leg invalidates the working leg's seed via Task 4's cross-lightpath
-    invalidation, and evaluate_objective's total_margin loop silently skips
-    the wiped lightpath. This corrupts both total_margin (undercounted) and
-    max_util (a fully-loaded working-leg IP link reads 0.0, since its bound
-    lightpath has no QoT to derive capacity from) -- exactly the "confident
-    wrong number" class CLAUDE.md's derived-capacity/margin-gate rules exist
-    to prevent, on route_service's protected-menu ranking."""
+    """score_pair provisions the working and the protection leg in two separate calls on
+    one throwaway clone. When the legs share a physical OMS at different wavelengths
+    (legal under basis="physical" + best_effort=True, or under a basis such as srlg or
+    risk_group), lighting the protection leg wipes the working leg's QoT, and score_pair
+    must write it back. Otherwise total_margin misses that lightpath, and max_util reads
+    0.0 for a fully loaded working link, since its lightpath has no QoT to derive capacity
+    from."""
     model, svc = diamond_service   # empty net + one service svc-AB, omsAB A->B
     # Working leg: omsAB lam 0. Protection leg: omsAB lam 1 -- same physical
     # OMS as the working leg, different wavelength (co-located, not a reuse).
@@ -201,9 +188,7 @@ def _shrunk_reuse_model() -> NetworkModel:
 def test_provision_new_runs_stitches_reused_leg_into_ip_path():
     """A protection leg that grooms onto an already-lit, IP-link-bound survivor
     lightpath (reused_lightpaths non-empty, new_lightpaths empty) must still
-    produce a real ip_path segment -- the case provision_new_runs's own
-    docstring calls out as 'previously silently dropped' before the
-    protection-path lifecycle fix. Also confirms the full downstream stitch:
+    produce a real ip_path segment. Also confirms the full downstream stitch:
     apply_op(RerouteService(which="protection")) actually writes the reused
     segment onto Service.protection_path, exactly as allocation.py's _pack
     does for a real solve_allocation commit."""
@@ -230,11 +215,9 @@ def test_provision_new_runs_stitches_reused_leg_into_ip_path():
 
 
 def test_score_candidate_does_not_collide_with_real_committer_prefix(diamond_service):
-    """Regression for the audit's Critical id-namespace finding: score_candidate
-    must not raise PlanError when scoring a candidate for a service whose
-    existing lightpath was minted by allocation.py's real committer under the
-    SAME default 'cand' prefix and the same index-0 id (allocation.py's _pack
-    names an unprotected demand's first run exactly 'lp-cand-{demand_id}-0')."""
+    """score_candidate must not raise PlanError when the service already has a lightpath
+    from allocation.py's _pack, which names an unprotected demand's first run exactly
+    'lp-cand-{demand_id}-0' (apply_candidate's default prefix and the same index)."""
     model, svc = diamond_service
     # Mint a lightpath the way allocation.py's _pack does for an unprotected
     # demand: prefix="cand" (default), index 0.
@@ -258,21 +241,10 @@ def test_score_candidate_does_not_collide_with_real_committer_prefix(diamond_ser
 
 
 def test_score_candidate_counts_both_colocated_lightpaths_margin():
-    """Final-review Fix 1: score_candidate/score_pair call apply_candidate/
-    provision_new_runs directly on a throwaway scoring clone and never see
-    _pack's external re-seed accumulation, so a co-located-siblings placement
-    (two new lightpath runs sharing one physical OMS -- Task 6's confirmed-
-    real scenario) used to have its SECOND run's provisioning wipe the
-    FIRST's just-seeded QoT (Task 4's cross-lightpath invalidation), and
-    evaluate_objective's total_margin loop silently skips any lightpath with
-    no recorded QoT state -- systematically under-counting exactly the
-    co-located placements Task 6 made a common, correctly-preferred outcome.
-    This under-ranked those candidates in route_service's cost_vector["scalar"]
-    ordering, the opposite of Task 6's intent.
-
-    Now that apply_candidate re-applies its own seeds before returning (Fix
-    1), score_candidate's clone has BOTH lightpaths' QoT correct, and
-    total_margin equals the direct sum of both -- no silent skip."""
+    """Two new runs of one placement share a physical OMS, so lighting the second wipes the
+    first's just-seeded QoT. The score must still count both margins: evaluate_objective
+    silently skips a lightpath without QoT, which would rank such placements too low in
+    route_service's cost_vector["scalar"] order."""
     from multilayer_optical_network.model.ip_assets import Service
     from multilayer_optical_network.model.multilayer_graph import build_layered_graph
     from multilayer_optical_network.model.allocation import make_adapter_evaluator
@@ -298,21 +270,16 @@ def test_score_candidate_counts_both_colocated_lightpaths_margin():
     scored = score_candidate(n, target, svc)
 
     # Independently materialize the same candidate on a fresh clone (n
-    # already carries svc-a, added above) via apply_candidate's now-self-
-    # corrected seeds, then sum margin_db over EVERY lightpath that still has
+    # already carries svc-a, added above) via apply_candidate's seeds, then sum
+    # margin_db over EVERY lightpath that still has
     # a recorded QoT state -- exactly evaluate_objective's own total_margin
-    # loop (model/objective.py). This is the ground truth score_candidate's
-    # total_margin must match; identical to test_score_candidate_matches_real_
-    # commit's pattern above, but on a fixture with co-located siblings.
+    # loop (model/objective.py).
     #
-    # Task E: _shared_oms_mesh_model also seeds "lp-bg-CM" on oms_C_M (margin
-    # 3.0) -- a genuine BYSTANDER (not one of target's own new runs) that
-    # shares an OMS with them. score_candidate now snapshots and restores
-    # every pre-existing lightpath's QoT around provisioning (see
+    # _shared_oms_mesh_model also seeds "lp-bg-CM" on oms_C_M (margin 3.0), a lightpath
+    # outside the candidate that shares an OMS with it. score_candidate snapshots and
+    # restores the QoT of every such lightpath around provisioning (see
     # _snapshot_lightpath_qot/_restore_bystander_qot in objective.py), so the
-    # ground truth here must do the same to stay an apples-to-apples
-    # comparison -- otherwise this hand-rolled reimplementation just
-    # reintroduces the bystander-wipe bug score_candidate itself no longer has.
+    # same is done here.
     work = n.clone()
     from multilayer_optical_network.model.objective import (
         apply_candidate, _snapshot_lightpath_qot, _restore_bystander_qot,
@@ -333,14 +300,8 @@ def test_score_candidate_counts_both_colocated_lightpaths_margin():
                      for lp in work.list_lightpaths() if _has_qot(lp.id))
     assert scored.total_margin == pytest.approx(direct_sum)
 
-    # The specific claim under test: BOTH co-located siblings' margins (not
-    # just one) are counted. Pre-Fix-1, apply_candidate would have left one
-    # of the two `seeded` lightpaths with no QoT state (see
-    # test_apply_candidate_self_corrects_seed_wiped_by_sibling_run), so
-    # total_margin would have silently dropped its (positive) contribution --
-    # reading strictly lower than the true value. Confirm both margins are
-    # positive contributors, and that total_margin exceeds what it would be
-    # with either single one omitted.
+    # BOTH co-located siblings' margins must be counted, not just one: both are positive,
+    # and total_margin exceeds what it would be with either one omitted.
     seeded_margins = [work.get_qot_state(lp_id).margin_db for lp_id, _st in seeded]
     assert all(m > 0 for m in seeded_margins), "expected both siblings margin-positive"
     other_lps_sum = direct_sum - sum(seeded_margins)
@@ -376,29 +337,22 @@ def test_apply_candidate_disambiguates_on_id_collision(diamond_service):
     assert len(model._lightpaths) == 2
 
 
-# --------------------------------------------------------------- Task E: bystander QoT
+# --------------------------------------------------------------- bystander QoT
 #
-# Task E: score_candidate/score_pair provision new lightpaths on a THROWAWAY
-# clone and re-seed their OWN just-provisioned QoT (Fix 1/round 2 above), but
-# neither protects a PRE-EXISTING ("bystander") lightpath that is not part of
-# the candidate itself yet happens to share an OMS with one of the candidate's
-# new runs. NetworkModel._invalidate_qot_sharing_oms wipes that bystander's
-# QoT too, and nothing re-applies it. evaluate_objective's total_margin loop
+# Lighting a candidate's new run also wipes the QoT of a PRE-EXISTING ("bystander")
+# lightpath that shares an OMS with it (NetworkModel._invalidate_qot_sharing_oms).
+# evaluate_objective's total_margin loop
 # silently skips a QoT-less lightpath, and ip_link_capacity_gbps raises
 # LookupError for one (read by simulate_ip_routing as "unknown", not
-# congested/down) -- so the bystander's margin vanishes from the score, and if
-# the bystander was actually congested, the evidence of that congestion goes
-# invisible right along with it.
+# congested/down) -- so without a restore the bystander's margin would vanish from the
+# score, and any congestion on it would go invisible.
 
 def test_score_candidate_preserves_bystander_margin_sharing_oms(diamond_service):
     """A bare pre-existing lightpath sharing omsAB with the candidate's new
     run must keep contributing its margin to total_margin. Candidate's own
     margin: gsnr 15.0 - required 10.0 - design margin 0.5 = 4.5. Bystander's
-    seeded margin: 10.0. Pre-fix, provisioning the candidate's new run on
-    omsAB wipes the bystander's QoT (shared OMS ->
-    _invalidate_qot_sharing_oms), evaluate_objective's total_margin loop
-    silently skips it, and total_margin reads only 4.5. Post-fix it reads
-    14.5."""
+    seeded margin: 10.0. So total_margin is 14.5; 4.5 would mean the bystander was
+    wiped."""
     model, svc = diamond_service   # empty net + svc-AB, omsAB A->B
     model.add_lightpath(Lightpath(id="lp-bystander", oms_sequence=("omsAB",),
                                   mode_id="100G", center_freq_hz=193.4e12))
@@ -422,14 +376,9 @@ def test_score_candidate_preserves_bystander_congestion_evidence_sharing_oms(
     """A pre-existing, ALREADY-OVERSUBSCRIBED bystander service (real
     congestion: demand 150 Gbps over a 100 Gbps lightpath, 50 Gbps overflow)
     sharing omsAB with the scored candidate's new run must still read as
-    congested in the returned ObjectiveResult. Pre-fix, provisioning the
-    candidate's run wipes the bystander lightpath's QoT, its IP link's
-    capacity becomes "unknown" (LookupError), simulate_ip_routing treats an
-    unknown link as neither congested nor down, and the 50 Gbps overflow +
-    the 1.5x utilization both silently vanish from the score -- exactly the
-    "erases the evidence of a real problem" failure mode. Post-fix, the
-    bystander's original QoT (hence its true congestion) is restored before
-    evaluate_objective reads it."""
+    congested in the returned ObjectiveResult. If its QoT stayed wiped, its IP link's
+    capacity would be "unknown", neither congested nor down, and the 50 Gbps overflow +
+    the 1.5x utilization would vanish from the score."""
     model, svc = diamond_service   # empty net + svc-AB (demand 100), omsAB A->B
     model.add_lightpath(Lightpath(id="lp-bystander", oms_sequence=("omsAB",),
                                   mode_id="100G", center_freq_hz=193.4e12))
@@ -465,10 +414,7 @@ def test_score_pair_preserves_bystander_margin_sharing_oms(diamond_service):
     protection leg being scored, sharing omsAB with BOTH legs' new runs, must
     keep contributing its margin. Working margin: 4.5 (gsnr 15 - required 10
     - design margin 0.5). Protection margin: 4.5. Bystander margin: 10.0.
-    Pre-fix, either leg's provisioning wipes the bystander's QoT and
-    evaluate_objective's total_margin loop silently skips it -- total_margin
-    would read 9.0 (both legs only). Post-fix it reads 19.0 (both legs +
-    bystander)."""
+    So total_margin is 19.0; 9.0 would mean the bystander was wiped."""
     model, svc = diamond_service   # empty net + svc-AB, omsAB A->B
     model.add_lightpath(Lightpath(id="lp-bystander", oms_sequence=("omsAB",),
                                   mode_id="100G", center_freq_hz=193.4e12))

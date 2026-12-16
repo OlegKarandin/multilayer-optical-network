@@ -31,8 +31,7 @@ def test_widened_outsets_both_edges_by_the_guard():
 
 
 def test_three_bands_encode_amp_superset_si_superset_transceiver():
-    # S3-10: the ⊇ chain is an invariant of the module, not a coincidence of
-    # three hand-typed literals that can drift apart.
+    # The ⊇ chain is an invariant of the module, not a coincidence of three literals.
     assert AMP_BAND.contains(SI_BAND)
     assert SI_BAND.contains(TRANSCEIVER_BAND)
     # ... and each containment is strict at the guarded edges (distinct bands).
@@ -48,12 +47,12 @@ def test_si_band_edges_are_the_exact_channel_grid_literals():
 
 
 def test_amp_guard_covers_half_the_default_grid_spacing():
-    """S6-add (2026-07-25): AMP_BAND's guard must be >= half the default
+    """AMP_BAND's guard must be >= half the default
     SpectrumGrid's channel spacing, so the top grid slot's occupied band
     (center +- spacing/2) clears GNPy's inclusive is_in_band check
     (gnpy/core/info.py:396-399). A future change to either the grid spacing
     or this guard that breaks the relationship must fail here, not silently
-    drop a channel again."""
+    drop a channel."""
     from multilayer_optical_network.model.spectrum import SpectrumGrid
     from multilayer_optical_network.gnpy_adapter.bands import _AMP_GUARD_HZ
     grid = SpectrumGrid.default()

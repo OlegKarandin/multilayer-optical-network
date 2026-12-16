@@ -1,4 +1,4 @@
-"""The headline Phase 7 property: validate_plan checks EVERY intermediate state,
+"""validate_plan checks EVERY intermediate state,
 not just the endpoints. A plan whose endpoints are both clean can still be unsafe
 between them — break-before-make drops a service transiently; reordering to
 make-before-break clears it. Deterministic and physics-free (the drop comes from

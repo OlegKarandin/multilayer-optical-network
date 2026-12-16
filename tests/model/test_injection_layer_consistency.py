@@ -31,8 +31,7 @@ def _ip_over_optical():
         center_freq_hz=193.4e12,
     ))
     # router_0/router_1 are already registered by model_from_abstract_graph
-    # (via _one_edge_model) -- re-adding them would now raise (duplicate-id
-    # guard, Task 1 finding 4).
+    # (via _one_edge_model); adding them again would raise.
     m.add_ip_link(IPLink(
         id="ip0",
         a_router="router_0",

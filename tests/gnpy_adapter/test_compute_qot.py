@@ -1,11 +1,10 @@
 # GROUND TRUTH (gnpy==2.14.0, symmetric toy_2span.json, 400G@7.1dB @ 193.4 THz):
 # Topology: trx A → ROADM A → booster → fiber(80km) → ILA → fiber(80km) → preamp → ROADM Z → trx Z
-# Both ends terminate at a ROADM (S3-11 Option B). Each is a TERMINAL ROADM (one
-# add or one drop, never both), so per _apply_penalties' half-budget-corrected
-# formula each incurs add_drop_osnr + 10*log10(2) = 33 + 3.01 = 36.01 dB (plus
-# tx_osnr=35 dB, OpenROADM v4/v5).
-# GSNR: fwd ~18.85 dB, bwd ~18.85 dB (symmetric; was ~17.81 dB pre-Task-2, when
-# every propagated ROADM was over-charged the bare combined add_drop_osnr).
+# Both ends terminate at a ROADM. Each is a TERMINAL ROADM (one add or one drop, never
+# both), so per _apply_penalties' one-sided formula each incurs
+# add_drop_osnr + 10*log10(2) = 33 + 3.01 = 36.01 dB (plus tx_osnr=35 dB,
+# OpenROADM v4/v5).
+# GSNR: fwd ~18.85 dB, bwd ~18.85 dB (symmetric).
 # Updates on intentional gnpy bumps only.
 
 import math
@@ -55,7 +54,7 @@ def test_breakdown_cached_in_store_with_one_snapshot_per_element():
         loading=loading,
     )
     bd = store.get(rid)
-    # Six OMS elements + the terminal drop ROADM appended by C2 Step B -> seven.
+    # Six OMS elements + the appended terminal drop ROADM -> seven.
     assert len(bd.snapshots) == 7
     # Snapshots are labeled with the resolved model uids in order.
     assert bd.snapshots[0].element_id == "roadm_A"
@@ -130,9 +129,8 @@ def test_mode_feasible_flips_when_gsnr_below_required():
 
 
 def test_probe_roll_off_is_sourced_from_mode_not_hardcoded(monkeypatch):
-    """S2-4 follow-up: build_si_for_loading's roll_off scalar must come from the
-    probed mode's own TransceiverMode.roll_off, not a bare 0.15 literal that
-    ignores which mode is being evaluated."""
+    """build_si_for_loading's roll_off scalar must come from the probed mode's own
+    TransceiverMode.roll_off."""
     from multilayer_optical_network.gnpy_adapter import adapter as _adapter
     from multilayer_optical_network.gnpy_adapter.translate import build_si_for_loading as _real
 
@@ -157,9 +155,8 @@ def test_probe_roll_off_is_sourced_from_mode_not_hardcoded(monkeypatch):
 
 
 def test_compute_qot_is_order_independent_in_loading_channels():
-    """Regression for the audit's wrong-carrier-GSNR Critical finding:
-    compute_qot must return the SAME GSNR for the probe channel regardless of
-    where it sits in loading.channels, since gnpy's SpectralInformation sorts
+    """compute_qot must return the SAME GSNR for the probe channel regardless of
+    where it sits in loading.channels: gnpy's SpectralInformation sorts
     by frequency internally and _find_probe_index must track that sort."""
     n = _toy_model(roll_off=0.15)
     store = QoTResultStore()
@@ -167,14 +164,13 @@ def test_compute_qot_is_order_independent_in_loading_channels():
     neighbor_low = Channel(193.2e12, 100e9, None, "400G@7.1dB")
     neighbor_high = Channel(193.6e12, 100e9, None, "400G@7.1dB")
 
-    # Ascending order (already correct today).
+    # Ascending order.
     ascending = LoadingState(channels=(neighbor_low, probe, neighbor_high))
     state_ascending, _ = compute_qot(
         model=n, store=store, oms_sequence=("oms-AZ",), direction=Direction.FORWARD,
         mode_id="400G@7.1dB", loading=ascending, center_freq_hz=probe.center_freq_hz)
 
-    # Probe-first order (allocation.py's actual convention -- this is what
-    # broke before the fix).
+    # Probe-first order, as allocation.py builds it.
     probe_first = LoadingState(channels=(probe, neighbor_low, neighbor_high))
     state_probe_first, _ = compute_qot(
         model=n, store=store, oms_sequence=("oms-AZ",), direction=Direction.FORWARD,

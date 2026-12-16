@@ -1,12 +1,11 @@
 # tests/model/test_design_margin.py
 """design_margin_db: an explicit modelling-uncertainty margin.
 
-The model carried NO design margin before this: `sys_margins: 2` in the synthesized
-equipment SI block (gnpy_adapter/synthesize.py:213) is declared and never read, because
-the adapter propagates elements directly and bypasses gnpy's request.py, where that key
-is consumed. Real line systems carry 1-3 dB for aging, ripple drift, connector
-degradation and GN-model error, so this is a fidelity fix in its own right -- and it is
-what makes per-OMS composition (a bounded, OPTIMISTIC approximation) safe to ship."""
+`sys_margins: 2` in the synthesized equipment SI block (gnpy_adapter/synthesize.py) has no
+effect here: the adapter propagates elements directly and bypasses gnpy's request.py, where
+that key is consumed. Real line systems carry 1-3 dB for aging, ripple drift, connector
+degradation and GN-model error. The margin is also what makes per-OMS composition (a
+bounded, OPTIMISTIC approximation) safe."""
 import pytest
 
 from multilayer_optical_network.model.allocation import _best_feasible_mode
@@ -62,16 +61,10 @@ def _model_with_one_lightpath(*, design_margin_db: float, mode_id: str,
 
 
 def test_default_is_zero_point_five_after_task_a7():
-    """Task A7 flipped DEFAULT_DESIGN_MARGIN_DB from 0.0 (behaviour-preserving,
-    Tasks A1-A6) to 0.5 (the reviewed, capacity-moving change) -- see
-    optical_network.py's rationale comment above the constant.
-
-    Also asserts the safety-invariant guard that constant's own comment
-    promises: DEFAULT_DESIGN_MARGIN_DB must stay strictly above
-    COMPOSITION_ERROR_BOUND_DB, or Task A5's composed-selection safety theorem
-    (test_composition_gate.py's test_composed_selection_is_genuinely_feasible)
-    no longer holds -- unlike that test, which only checks a locally-set
-    model.design_margin_db = 0.5, this checks the actual SHIPPED default."""
+    """The SHIPPED default must stay strictly above COMPOSITION_ERROR_BOUND_DB, or a mode
+    selected from a composed GSNR may not work (test_composition_gate.py's
+    test_composed_selection_is_genuinely_feasible checks that with a locally set margin).
+    See the comment above the constant in optical_network.py."""
     assert DEFAULT_DESIGN_MARGIN_DB == 0.5
     assert NetworkModel(modes=_MODES).design_margin_db == 0.5
     assert DEFAULT_DESIGN_MARGIN_DB > COMPOSITION_ERROR_BOUND_DB

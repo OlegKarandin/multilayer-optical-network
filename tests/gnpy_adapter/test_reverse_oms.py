@@ -1,11 +1,9 @@
-"""Step A (S4-2 + S4-3): compute_qot BACKWARD must walk the physically separate
-reverse OMS (oms_<dst>_<src>) in natural order, not reversed(forward uids).
+"""compute_qot BACKWARD must walk the physically separate reverse OMS
+(oms_<dst>_<src>) in natural order, not reversed(forward uids).
 
 The importer builds two independent directed OMS per link, each with its own amp
 chain (amp_<src>_<dst>_* vs amp_<dst>_<src>_*). Backward QoT must therefore see
-the reverse chain's impairments — the asymmetric-degradation feature CLAUDE.md
-promises. A single-OMS legacy model with no reverse counterpart still falls back
-to reversed(uids).
+the reverse chain's impairments, so that damage to one direction counts (CLAUDE.md).
 """
 import pytest
 
@@ -81,10 +79,9 @@ def test_backward_breakdown_references_reverse_oms_elements():
 
 
 def test_reverse_oms_sequence_raises_on_ambiguous_parallel_routes():
-    """Regression for the audit's reverse-OMS Critical finding: when two
-    distinct OMS share the same ordered (src, dst) node pair (parallel routes
+    """When two distinct OMS share the same ordered (src, dst) node pair (parallel routes
     between the same two sites), reverse_oms_sequence must raise rather than
-    silently returning whichever one happens to be last in model.list_oms()."""
+    silently return whichever one happens to be last in model.list_oms()."""
     n = NetworkModel(modes=ModeRegistry([_mode()]))
     n.register_fiber_type(FiberType(type_variety="SSMF", loss_coef_db_per_km=0.2))
     for node in ("A", "B"):
@@ -114,12 +111,10 @@ def test_reverse_oms_sequence_raises_on_ambiguous_parallel_routes():
 
 
 def test_reverse_oms_sequence_raises_on_ambiguous_forward_pair():
-    """Regression for the one-sided guard gap found in Task 3 review: two OMS
-    sharing the same FORWARD (src, dst) node pair (parallel routes A->B), but
-    only ONE OMS on the REVERSE (dst, src) pair. The reverse-pair lookup alone
-    is unambiguous (exactly one candidate), so the old guard let both forward
-    siblings silently resolve to that single reverse OMS -- even though it can
-    only correctly pair with one of them. Both forward OMS ids must raise."""
+    """Two OMS share the same FORWARD (src, dst) node pair (parallel routes A->B), but
+    there is only ONE OMS on the REVERSE (dst, src) pair. The reverse-pair lookup alone
+    is unambiguous (exactly one candidate), yet that OMS can only be the return line of
+    one of the two. Both forward OMS ids must raise."""
     n = NetworkModel(modes=ModeRegistry([_mode()]))
     n.register_fiber_type(FiberType(type_variety="SSMF", loss_coef_db_per_km=0.2))
     for node in ("A", "B"):
@@ -148,7 +143,7 @@ def test_reverse_oms_sequence_raises_on_ambiguous_forward_pair():
 
 
 def test_reverse_oms_sequence_still_resolves_unambiguous_pair():
-    """Regression guard: the common (non-parallel) case must still work."""
+    """The common (non-parallel) case resolves."""
     n = NetworkModel(modes=ModeRegistry([_mode()]))
     n.register_fiber_type(FiberType(type_variety="SSMF", loss_coef_db_per_km=0.2))
     for node in ("A", "B"):

@@ -128,16 +128,13 @@ def test_restoration_hybrid_groom_plus_new_lightpath():
 
 
 def test_cross_bucket_dedup_ignores_wavelength(monkeypatch):
-    """A candidate never commits to a wavelength, so the same physical route must
-    not survive as two candidates merely because the groom_or_new and new_only
-    passes picked different representative lambdas. The cross-bucket dedup key must
-    match place_demands' lambda-free intra-bucket key.
+    """The same physical route must not survive as two candidates merely because the
+    groom_or_new and new_only passes picked different wavelengths for it. The cross-bucket
+    dedup key must match place_demands' lambda-free intra-bucket key.
 
-    compute_restoration now delegates to route_service, which owns the harvest
-    (_harvest_placements, shared with allocation.py) that calls place_demands --
-    so the fake is installed on placement_common's binding of place_demands,
-    where the shared harvest now lives (restoration itself no longer imports it
-    directly, and neither does route_service anymore)."""
+    compute_restoration delegates to route_service, whose harvest
+    (_harvest_placements, shared with allocation.py) calls place_demands --
+    so the fake is installed on placement_common's binding of place_demands."""
     from multilayer_optical_network.model import placement_common as PC
     from multilayer_optical_network.model.multilayer_graph import Placement, NewLightpathRun
 

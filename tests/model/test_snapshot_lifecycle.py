@@ -66,7 +66,7 @@ def test_active_branch_survives_ttl_reap():
 def test_branching_away_unprotects_previous_branch():
     """Once you branch/restore to a new id, the OLD current id loses its
     eviction immunity -- protection tracks the single active branch, not
-    every branch ever created. Post-collapse, branch() no longer mints a new
+    every branch ever created. branch() mints no new
     id (it returns parent_id itself), so "branching away" to a genuinely
     different point means create()-ing one first, then branching onto it."""
     store = SnapshotStore(initial=_empty(), max_snapshots=3)
@@ -81,8 +81,8 @@ def test_branching_away_unprotects_previous_branch():
 
 
 def test_max_snapshots_below_one_raises_at_construction():
-    """#5 fix: max_snapshots=0 used to silently evict the snapshot create()
-    just made (nothing was protected yet), handing the caller a valid-looking
-    id that was already gone. Reject the nonsensical config up front instead."""
+    """With max_snapshots=0 create() would evict the snapshot it has just made, handing
+    the caller a valid-looking id that is already gone. Refuse the nonsensical config up
+    front instead."""
     with pytest.raises(ValueError):
         SnapshotStore(initial=_empty(), max_snapshots=0)

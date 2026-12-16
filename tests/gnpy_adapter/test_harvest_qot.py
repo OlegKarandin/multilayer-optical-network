@@ -39,7 +39,6 @@ def test_harvest_matches_per_slot_compute_qot(direction):
             center_freq_hz=GRID.freq(slot))
         assert math.isclose(vec[slot].gsnr_db, state.gsnr_db, rel_tol=1e-9, abs_tol=1e-9)
         assert math.isclose(vec[slot].osnr_db, state.osnr_db, rel_tol=1e-9, abs_tol=1e-9)
-    # S6-add fix (2026-07-25): AMP_BAND's guard now covers the top slot's full
-    # occupied band (see bands.py, test_bands.py) — harvest_qot returns all 48
-    # slots, not 47.
+    # All 48 slots: AMP_BAND's guard covers the top slot's full occupied band (see
+    # bands.py, test_bands.py).
     assert len(vec) == GRID.num_slots

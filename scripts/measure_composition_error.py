@@ -1,51 +1,29 @@
-"""Measurement driver for Task A4 (design-margin + OMS-composition SDD plan).
+"""Measure the error of composed GSNR (composed - propagated) against real GNPy
+propagations on german_17, for every hop count the topology allows. The results are the
+table in `gnpy_adapter/composition.py`, from which COMPOSITION_ERROR_BOUND_DB and
+MAX_COMPOSED_HOPS are taken.
 
-The plan's spec measured composition error (composed GSNR - actual/propagated
-GSNR) only to 8 hops and extrapolated the +0.013 dB/hop rate to german_17's
-longest-observed path (13 hops, seen in one 20-service placement run) for a
-0.17 dB worst-case guess. Task A3 built the capture machinery
-(`adapter._propagate_loading(..., capture_increments=True)` +
-`gnpy_adapter/composition.py`); this script uses it to MEASURE the error out
-to the topology's real maximum hop count instead of trusting the
-extrapolation -- see CLAUDE.md's Requirements and the plan's own §7/§8.2.
-
-Methodology, matching this task's brief:
+Method:
 
 1. Enumerate real OMS routing candidates with `model.solvers.compute_paths`
-   -- the SAME k-shortest enumerator `solve_allocation`/`solve_rsa` use in
-   production, not a synthetic path generator -- over every ordered node pair
-   on german_17, and bucket them by hop count. This recovers the topology's
-   TRUE maximum simple-path length directly (17 nodes -> up to 16 hops),
-   rather than trusting the 13-hop figure that was only the longest path
-   incidentally seen in one prior run.
+   (k-shortest paths, not a synthetic path generator) over every ordered node
+   pair, and bucket them by hop count. 17 nodes allow simple paths of up to 16 hops.
 2. Harvest each OMS's own per-slot `1/gsnr_lin` increment from a ONE-HOP
-   propagation of that OMS ALONE (`capture_increments=True`). This is
-   deliberately a *different* propagation from any multi-hop path under
-   test, per the brief's anti-tautology requirement ("a different path that
-   covers the same OMS") -- an isolated 1-hop propagation can never be the
-   propagation being scored, for any path in the corpus. It is also the
-   most conservative honest choice available: 1/gsnr_lin is measured from a
-   common, path-independent FULL-comb launch condition, so an OMS's own
-   contribution captured in isolation is its EARLIEST-position value -- and
-   the design doc's own mechanism for the error (NLI/ASE-signal beating
-   scaling with upstream power, so the SAME OMS contributes MORE noise later
-   in a path) means composing every hop from its earliest-position value is
-   exactly the scenario that exposes the largest such gap, not a scenario
-   that happens to hide it.
-3. For each candidate path, do one EXACT propagation (`capture_increments=
-   True` again, for its own analytic endpoint term -- a pure function of
-   that path's own terminal ROADMs/tx_osnr/baud_rate, so reusing it here
-   cannot leak increment precision the way reusing increments would) and
-   read back the penalty-applied per-slot GSNR alongside the composed value
-   (isolated increments + this path's own endpoint term). Record the signed
-   error `composed - actual` (positive = optimistic, the unsafe direction --
-   see composition.py).
+   propagation of that OMS ALONE (`capture_increments=True`). It must not come
+   from a path under test, or the comparison would be circular. It is also the
+   most conservative choice: an OMS adds MORE noise later in a path (NLI and
+   ASE-signal beating scale with the power accumulated upstream), so composing
+   every hop from its value at the first position shows the largest error.
+3. For each candidate path, do one EXACT propagation and read back the
+   penalty-applied per-slot GSNR alongside the composed value (isolated
+   increments + this path's own endpoint term). Taking the endpoint term from
+   the same propagation is not circular: it depends only on the terminal
+   ROADMs, tx_osnr and baud_rate. Record the signed error `composed - actual`
+   (positive = optimistic, the unsafe direction -- see composition.py).
 
 Run:
     PYTHONPATH="$(pwd)/src" conda run -n multilayer-optical-mcp python scripts/measure_composition_error.py
-(conda run cannot take a newline-containing `-c` argument, hence a real file;
-PYTHONPATH is required because this worktree shares its conda env's editable
-install with a sibling worktree -- see this task's brief for why.)
+(without PYTHONPATH a script imports the installed copy of the package)
 """
 from __future__ import annotations
 
@@ -68,7 +46,7 @@ from multilayer_optical_network.model.solvers import SolverStatus, compute_paths
 from multilayer_optical_network.model.spectrum import SpectrumGrid
 from multilayer_optical_network.model.topology_import import model_from_abstract_graph
 
-MODE_ID = "400G@7.1dB"          # 87.5 GBaud, matches the spec's own measurement
+MODE_ID = "400G@7.1dB"          # 87.5 GBaud
 K_PER_PAIR = 60                  # k-shortest candidates requested per ordered node pair
 SAMPLES_PER_HOP = 30             # capped sample size per hop-count bucket
 SEED = 0
@@ -77,7 +55,7 @@ DIRECTION = Direction.FORWARD    # composition identity is direction-agnostic; o
 
 def _full_comb_loading(grid: SpectrumGrid, mode_id: str) -> LoadingState:
     """Every grid slot lit with *mode_id* -- FillPolicy.FULL's comb, which is
-    the only loading regime composition is valid under (see the plan's §2)."""
+    the only loading regime composition is valid under."""
     return LoadingState(tuple(
         Channel(grid.freq(s), grid.spacing_hz, None, mode_id)
         for s in range(grid.num_slots)
@@ -143,9 +121,8 @@ def _exact_and_composed(
 
 
 def _same_path_sanity_check(model, oms_sequence, direction, mode, loading, grid) -> float:
-    """Compose using increments harvested from THIS SAME propagation (the
-    tautological case the brief calls out as a valid, cheap sanity check --
-    NOT part of the measured error table): should reproduce the exact GSNR to
+    """Compose using increments harvested from THIS SAME propagation: a cheap sanity
+    check, NOT part of the measured error table. It should reproduce the exact GSNR to
     within floating-point noise, confirming the bookkeeping itself is
     correct before trusting the cross-propagation numbers above."""
     pr = _propagate_loading(model, oms_sequence, direction, loading, mode,

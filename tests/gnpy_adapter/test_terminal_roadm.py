@@ -1,13 +1,9 @@
-"""Step B (S4-4 + S8-3): the path's terminal drop ROADM.
+"""The path's terminal drop ROADM.
 
-S4-4: each OMS owns its *source* ROADM as chain[0]; the final drop ROADM of a
-path is nobody's chain[0], so it is never propagated and its drop-side
-add_drop_osnr penalty is omitted even forward. compute_qot must walk the
-terminal drop ROADM.
-
-S8-3 (failure-side mirror): because the dst ROADM is absent from OMS.elements,
-oms_seq_asset_set can't match it, so inject_failure(("roadm_<dst>",)) no-ops.
-Crossing detection must include the terminal ROADM.
+Each OMS holds its *source* ROADM as chain[0]; the final drop ROADM of a path is in no
+OMS's elements. Two things must therefore add it: compute_qot, or its drop-side
+add_drop_osnr penalty would be missing, and the check for which lightpaths a failure hits,
+or inject_failure(("roadm_<dst>",)) would do nothing.
 """
 from multilayer_optical_network.model.assets import Direction, Lightpath, TransceiverMode
 from multilayer_optical_network.model.modes import ModeRegistry
@@ -44,14 +40,12 @@ def test_forward_walks_terminal_drop_roadm():
 def test_terminal_drop_penalty_lowers_forward_gsnr():
     """The terminal drop ROADM's add_drop_osnr must actually cost GSNR.
 
-    A bare-transceiver terminus (the old no-penalty baseline) is not a real
-    optical terminal and is no longer synthesizable (S3-11 Option B), so instead
-    of comparing against it we assert the penalty *within* the propagation: the
-    final end-to-end GSNR (which applies the add_drop_osnr of every propagated
-    ROADM, terminal drop ROADM included) sits below the raw GSNR propagated up to
-    and including that terminal ROADM element. Combined with
-    test_forward_walks_terminal_drop_roadm (roadm_B is propagated and terminal),
-    this pins that the terminal drop penalty is real."""
+    Asserted *within* one propagation, since a path without a drop ROADM cannot be
+    synthesized to compare against: the final end-to-end GSNR (which applies the
+    add_drop_osnr of the terminal ROADMs) sits below the raw GSNR propagated up to and
+    including the drop ROADM. Combined with test_forward_walks_terminal_drop_roadm
+    (roadm_B is propagated and terminal), this pins that the terminal drop penalty is
+    real."""
     model = _line_ab_model()
     store = QoTResultStore()
     st, rid = compute_qot(model=model, store=store, oms_sequence=("oms_A_B",),

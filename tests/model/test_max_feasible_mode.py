@@ -33,8 +33,8 @@ def _model() -> NetworkModel:
 def _add_lp(m: NetworkModel, lp_id: str, mode_id: str):
     """Add a lightpath only -- QoT is seeded separately, after every lightpath
     on the (shared) OMS has been added. All these lightpaths ride the same
-    single-element oms1, so add_lightpath's own-fiber QoT invalidation (S1-7:
-    a new co-propagating channel changes NLI for its neighbors) would clear an
+    single-element oms1, so add_lightpath's own-fiber QoT invalidation (a
+    new co-propagating channel changes NLI for its neighbors) would clear an
     earlier lightpath's seeded state if seeding were interleaved with adds."""
     m.add_lightpath(Lightpath(id=lp_id, oms_sequence=("oms1",), mode_id=mode_id,
                               center_freq_hz=193.4e12))

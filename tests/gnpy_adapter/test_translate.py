@@ -16,7 +16,7 @@ def test_toy_topology_loads_with_advanced_amp_model():
 
 
 # ---------------------------------------------------------------------------
-# Task 11: OMS→uids resolver + LoadingState→SI builder
+# OMS→uids resolver + LoadingState→SI builder
 # ---------------------------------------------------------------------------
 
 from multilayer_optical_network.model.assets import (
@@ -98,9 +98,7 @@ def test_build_si_empty_loading_returns_empty_si():
 
 
 def test_none_power_uses_default_pch_while_zero_dbm_is_literal():
-    """S2-2: None means 'use tx_power_dbm default'; a literal 0.0 means 0 dBm (1 mW).
-    Before the fix, 0.0 was the sentinel and a genuine 0 dBm channel was
-    inexpressible."""
+    """None means 'use tx_power_dbm default'; a literal 0.0 means 0 dBm (1 mW)."""
     default = build_si_for_loading(
         LoadingState((Channel(193.4e12, 100e9, None, "M"),)),
         baud_rate=87.5e9, roll_off=0.15, tx_power_dbm=-20.0)
@@ -112,7 +110,7 @@ def test_none_power_uses_default_pch_while_zero_dbm_is_literal():
 
 
 def test_per_channel_baud_rate_overrides_scalar_fallback():
-    """S2-4: a channel carrying its own baud_rate_hz must shape that carrier at
+    """A channel carrying its own baud_rate_hz must shape that carrier at
     its rate, while a channel with baud_rate_hz=None falls back to the scalar."""
     loading = LoadingState((
         Channel(193.4e12, 100e9, None, "A", baud_rate_hz=64e9),  # explicit

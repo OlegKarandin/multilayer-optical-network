@@ -95,14 +95,13 @@ def test_physical_mutation_rebuilds():
 
 
 def test_clone_with_unchanged_physical_layer_reuses_cached_network():
-    """The actual fix: validate_plan/commit_plan/branch exploration always
-    clone() before mutating lightpaths/services -- a DIFFERENT NetworkModel
-    OBJECT, but (for the common case: provision/teardown/set_modulation_format/
-    reroute, none of which touch the physical registries) an IDENTICAL physical
-    fingerprint. Keying the cache by fingerprint rather than object identity
-    means the clone must reuse its parent's already-built network instead of
-    resynthesizing from scratch -- this is what makes gating a single-op
-    mutation with a validate_plan-equivalent check cost-viable."""
+    """validate_plan/commit_plan/branch exploration always clone() before mutating
+    lightpaths/services -- a DIFFERENT NetworkModel OBJECT, but (for the common case:
+    provision/teardown/set_modulation_format/ reroute, none of which touch the physical
+    registries) an IDENTICAL physical fingerprint. Keying the cache by fingerprint
+    rather than object identity means the clone must reuse its parent's already-built
+    network instead of resynthesizing from scratch -- which makes it affordable to check
+    every single change the way validate_plan does."""
     model = _toy_model()
     eq1, net1 = S.build_gnpy_network(model)
 
@@ -159,12 +158,10 @@ def test_cached_network_is_handed_out_with_its_design_gains():
 
 def _toy_model_with_lightpaths(n_lp: int) -> NetworkModel:
     from multilayer_optical_network.model.assets import Lightpath
-    # recompute_qot_under_loading evaluates BOTH directions per lightpath, and
-    # backward QoT requires a physically-separate paired reverse OMS (C2). The
-    # plan's forward-only _toy_model has no reverse OMS, so build on the
-    # bidirectional toy from test_compute_qot (the same one test_recompute_
-    # under_loading imports). One model instance = one build = one synthesis, so
-    # the "synthesize once" assertion is unaffected.
+    # recompute_qot_under_loading evaluates BOTH directions per lightpath, and backward
+    # QoT requires a physically separate paired reverse OMS, which this file's _toy_model
+    # lacks. So build on the bidirectional toy. One model instance = one build = one
+    # synthesis.
     from tests.gnpy_adapter.test_compute_qot import _toy_model as _bidi_toy_model
     model = _bidi_toy_model()
     for i in range(n_lp):

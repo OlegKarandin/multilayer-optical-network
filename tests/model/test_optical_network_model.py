@@ -143,7 +143,7 @@ def test_optical_model_full_surface_standalone():
     assert n.get_qot_state("lp1").margin_db == pytest.approx(10.9)
     n.set_lightpath_mode("lp1", "400G@7.1dB")
     with pytest.raises(LookupError):
-        n.get_qot_state("lp1")  # S1-7: mode change invalidates recorded QoT
+        n.get_qot_state("lp1")  # mode change invalidates recorded QoT
 
     # groups
     n.add_srlg(SRLG(id="srlg-east", asset_ids=("east fiber A to ILA",)))
@@ -167,9 +167,8 @@ def test_optical_model_full_surface_standalone():
 
 
 def test_optical_model_mark_and_clear_failed():
-    """clear_failed is the method that used to carry a hidden IP dependency (a
-    lazy ``from .exposure import lightpath_footprint``, and exposure imports
-    NetworkModel at module scope). It must work on a bare optical model."""
+    """clear_failed must work on a bare optical model, without any IP import
+    (``exposure`` imports NetworkModel at module scope)."""
     n = _toy_optical()
     n.add_lightpath(Lightpath(id="lp1", oms_sequence=("oms-AZ",),
                               mode_id="400G@7.1dB", center_freq_hz=193.4e12))
@@ -184,7 +183,7 @@ def test_optical_model_mark_and_clear_failed():
     n.clear_failed(("roadm_Z",))
     assert n.get_qot_state("lp1").margin_db == -math.inf
 
-    # Nothing failed crosses lp1 any more -> the sentinel is dropped (S8-6).
+    # Nothing failed crosses lp1 any more -> the sentinel is dropped.
     n.clear_failed(("east edfa in ILA",))
     assert n.failed_assets() == frozenset()
     with pytest.raises(LookupError):
@@ -231,20 +230,15 @@ def test_optical_model_freeze_and_clone():
 
 
 def test_optical_model_imports_without_ip_layer():
-    """The real proof of the split. A fresh subprocess is required: in-process,
-    pytest has already imported the whole package.
+    """The optical layer and the adapter must be usable without the IP layer. A fresh
+    subprocess is required: in-process, pytest has already imported the whole package.
 
-    Also imports gnpy_adapter.adapter and gnpy_adapter.synthesize — the actual
-    reusable surface — so the guarantee covers the adapter package, not just
-    optical_network.py in isolation. adapter.py imports translate.py at module
+    Also imports gnpy_adapter.adapter and gnpy_adapter.synthesize, so the guarantee covers
+    the adapter package. adapter.py imports translate.py at module
     scope, so that one is reached transitively; synthesize.py is imported only
-    lazily inside adapter.py's function bodies (build_gnpy_network,
-    gnpy_design_network), so it is imported directly here rather than relied
-    upon to be pulled in. Without this, a stray
-    ``from ..model.network import NetworkModel`` reintroduced into any of
-    those three adapter modules (e.g. for a type annotation) would leave all
-    other tests green while silently breaking the reuse claim the split exists
-    to deliver."""
+    lazily inside adapter.py's function bodies, so it is imported directly here. A stray
+    ``from ..model.network import NetworkModel`` in any of those three (e.g. for a type
+    annotation) would leave all other tests green."""
     code = (
         "import multilayer_optical_network.model.optical_network;"
         "import multilayer_optical_network.gnpy_adapter.adapter;"
@@ -268,7 +262,7 @@ def test_optical_model_imports_without_ip_layer():
     assert proc.returncode == 0, proc.stderr
 
 
-# --------------------------------------------------------------- Trap 1: clone
+# --------------------------------------------------------------- clone
 
 
 def _ip_model() -> NetworkModel:
@@ -285,7 +279,7 @@ def _ip_model() -> NetworkModel:
 
 
 def test_network_model_clone_keeps_class_and_ip_state():
-    """Trap 1. If OpticalNetworkModel.clone() hardcoded its own class instead of
+    """If OpticalNetworkModel.clone() hardcoded its own class instead of
     ``type(self)``, or NetworkModel failed to extend ``_copy_state_into``, every
     clone would silently drop routers/IP links/services — and SnapshotStore's
     create/branch/get/restore/put all route through clone(), so every snapshot in
@@ -317,13 +311,12 @@ def test_frozen_network_model_clone_is_unfrozen_and_complete():
     assert {s.id for s in c.list_services()} == {"svc1"}
 
 
-# --------------------------------------------------------- Trap 2: remove_lightpath
+# --------------------------------------------------------- remove_lightpath
 
 
 def test_remove_lightpath_is_overridden_and_unbinds_ip_links():
-    """Trap 2. remove_lightpath is the one optical mutator that needs IP-side
-    cleanup, so it must be genuinely overridden on NetworkModel — silently
-    inheriting the optical-only version would leave IP links bound to a
+    """remove_lightpath needs IP-side cleanup, so it must be overridden on NetworkModel —
+    silently inheriting the optical-only version would leave IP links bound to a
     lightpath that no longer exists."""
     assert "remove_lightpath" in NetworkModel.__dict__
 

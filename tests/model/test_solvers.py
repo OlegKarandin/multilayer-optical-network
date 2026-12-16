@@ -1,4 +1,4 @@
-"""Step-4 solver tests: routing + disjointness over the optical OMS graph.
+"""Solver tests: routing + disjointness over the optical OMS graph.
 
 Reuses the two-disjoint-route topology shape from test_exposure.py: two
 node-disjoint OMS segments A->B (oms-north over fiber-north, oms-south over
@@ -193,9 +193,8 @@ def test_check_disjointness_same_path_not_disjoint():
 
 
 def test_check_disjointness_exhaustive_always_true():
-    """Task D: check_disjointness audits two already-given paths -- there is
-    no search and no cap to truncate, so `exhaustive` must always default to
-    True, unaffected by the new field added for compute_disjoint_paths."""
+    """check_disjointness audits two already-given paths -- there is
+    no search and no cap to truncate, so `exhaustive` must always be True."""
     n = _model_two_paths()
     res = check_disjointness(n, ("oms-north",), ("oms-south",),
                              basis="physical", level="link")
@@ -203,8 +202,8 @@ def test_check_disjointness_exhaustive_always_true():
 
 
 def test_check_disjointness_risk_group_is_the_latent_correlation_catch():
-    """Scenario 1: physically-disjoint pair, freshly-injected risk group spans
-    both, so the *same* pair is no longer disjoint under the risk_group basis."""
+    """A physically-disjoint pair with a freshly-injected risk group that spans
+    both: the *same* pair is not disjoint under the risk_group basis."""
     n = _model_two_paths()
     n.define_risk_group(rg_id="rg-storm-cone",
                         asset_ids=("fiber-north", "fiber-south"))
@@ -245,9 +244,8 @@ def _model_shared_interior_node() -> NetworkModel:
     span-DISTINCT parallel M1->B leg, omsM1B2) -- both genuinely transit node
     M1, but never share a fiber/amp/OMS, so only a correct node-level read
     (not any accidental link-level overlap) can catch the correlation.
-    Mirrors test_multilayer_disjoint.py's diamond+hybrid fixture (the already-
-    fixed layered-engine sibling of this bug) minus the layered-graph/
-    Placement machinery -- check_disjointness only needs raw OMS-sequences."""
+    Mirrors test_multilayer_disjoint.py's diamond+hybrid fixture minus the
+    layered-graph/Placement machinery -- check_disjointness only needs raw OMS-sequences."""
     n = NetworkModel(modes=ModeRegistry([
         TransceiverMode(id="100G-QPSK", bitrate_gbps=100.0,
                         required_gsnr_db=12.0, symbol_rate_baud=32e9,
@@ -284,32 +282,28 @@ def _model_shared_interior_node() -> NetworkModel:
 
 
 def test_check_disjointness_endpoints_kwarg_fixes_shared_interior_node():
-    """Regression for the flat-engine sibling of the ALREADY-FIXED layered-
-    engine bug (multilayer_disjoint.placement_footprint_keys/disjoint_pairs'
-    `endpoints` kwarg, see test_multilayer_disjoint.py's
-    test_hybrid_placement_endpoint_exclusion_needs_explicit_endpoints and
-    test_route_service_and_check_disjointness_agree_on_hybrid_placements).
+    """Why check_disjointness takes explicit endpoints. test_multilayer_disjoint.py's
+    test_hybrid_placement_endpoint_exclusion_needs_explicit_endpoints is the same case
+    for the layered engine.
 
     path_a's true physical route is A->M1->B, but is handed to
     check_disjointness with its legs concatenated in "M1->B leg first" order
     -- exactly how a caller assembling a reused leg + a new-run leg in
     storage (not travel) order would build it. Without explicit endpoints,
-    check_disjointness's positional inference reads path_a's own mandated
+    check_disjointness reads path_a's own mandated
     endpoints off oms_sequence[0].src/oms_sequence[-1].dst = {omsM1B.src=M1,
     omsAM1.dst=M1} = {M1} -- wrongly excluding the one node the two paths
-    actually share, and wrongly keeping A/B (not this ordering's own
-    endpoints) in its key set instead. That flips the verdict to a falsely
-    certified disjoint=True at level='node'."""
+    actually share, and wrongly keeping A/B in its key set instead. That flips the
+    verdict to a falsely certified disjoint=True at level='node'."""
     n = _model_shared_interior_node()
     path_a = ("omsM1B", "omsAM1")                    # true route A->M1->B, wrong order
     path_b = ("omsAM2", "omsM2M1", "omsM1B2")         # true route A->M2->M1->B, correct order
 
     broken = check_disjointness(n, path_a, path_b, basis="physical", level="node")
-    # Characterizes the CURRENT no-endpoints-supplied behavior (positional inference,
-    # still wrong for out-of-order paths). This assertion documents a known limitation,
-    # not a contract -- if a future change narrows or removes the no-endpoints blind
-    # spot, update/remove this assertion rather than treating its failure as a regression.
-    assert broken.disjoint is True, broken.shared_assets   # the bug: falsely disjoint
+    # Without endpoints the verdict is wrong for out-of-order paths. This assertion
+    # documents a known limitation, not a contract: if a change removes the limitation,
+    # update or remove the assertion.
+    assert broken.disjoint is True, broken.shared_assets   # falsely disjoint
 
     fixed = check_disjointness(n, path_a, path_b, basis="physical", level="node",
                                endpoints_a=("A", "B"), endpoints_b=("A", "B"))
@@ -319,8 +313,7 @@ def test_check_disjointness_endpoints_kwarg_fixes_shared_interior_node():
 
 
 def test_compute_paths_severed_by_avoid_is_typed_no_solution():
-    """Regression for the audit's Critical NetworkXNoPath-escapes finding: a
-    legitimate avoid constraint that severs the ONLY route between src/dst
+    """An avoid constraint that severs the ONLY route between src/dst
     must return a typed NO_SOLUTION, not raise networkx.NetworkXNoPath."""
     n = _model_importer_single_span()   # A single OMS oms_1_2 between 1 and 2
     res = compute_paths(n, "1", "2", k=3,
@@ -330,13 +323,10 @@ def test_compute_paths_severed_by_avoid_is_typed_no_solution():
 
 
 def test_compute_paths_excludes_oms_crossing_failed_asset():
-    """Regression for the audit's failed-assets-never-consulted finding: a
-    fiber marked failed via inject_failure must be excluded from the search
-    graph, not merely surfaced later as a -inf QoT sentinel. Pre-fix, k=2 on
-    this topology returns BOTH oms-north and oms-south (see
-    test_compute_paths_returns_both_routes) -- the counter-example this test
-    guards against is oms-north (which crosses the now-failed fiber-north)
-    reappearing in the result."""
+    """A fiber marked failed via inject_failure must be excluded from the search
+    graph, not merely surfaced later as a -inf QoT sentinel: oms-north, which crosses
+    the failed fiber-north, must not be returned although k=2 leaves room for it (without
+    the failure both routes are, see test_compute_paths_returns_both_routes)."""
     from multilayer_optical_network.model.whatif import inject_failure
     n = _model_two_paths()
     inject_failure(n, ("fiber-north",))
@@ -358,14 +348,10 @@ def test_compute_paths_all_routes_failed_is_typed_no_solution():
 
 
 def test_compute_disjoint_paths_excludes_pair_crossing_failed_asset():
-    """Regression for the same finding at compute_disjoint_paths: with only
-    two node-disjoint routes and one failed, no disjoint PAIR can be formed
-    (only one usable route survives) -- must be typed NO_SOLUTION, never a
-    'solution' pairing a survivor with the failed route. Pre-fix, this
-    topology has exactly the physically-disjoint pair (oms-north, oms-south)
-    (see test_compute_disjoint_paths_physical_finds_pair); the counter-example
-    guarded against is that pair (or any pair containing oms-north)
-    reappearing after fiber-north is failed."""
+    """The same for compute_disjoint_paths: with only two node-disjoint routes and one
+    failed, no disjoint PAIR can be formed -- must be typed NO_SOLUTION, never a
+    'solution' pairing the survivor with the failed route (the pair that
+    test_compute_disjoint_paths_physical_finds_pair finds without the failure)."""
     from multilayer_optical_network.model.whatif import inject_failure
     n = _model_two_paths()
     inject_failure(n, ("fiber-north",))
@@ -401,7 +387,7 @@ def test_compute_disjoint_paths_finds_survivor_pair_when_third_route_available()
 
 
 def test_solve_rsa_places_routable_demand_despite_unroutable_sibling():
-    """The same bug at the allocation layer: a batch with one routable demand
+    """At the allocation layer: a batch with one routable demand
     and one demand severed by avoid must place the routable one, recording
     the other as unplaced -- not raise and lose the whole batch."""
     from multilayer_optical_network.model.allocation import solve_rsa
@@ -425,18 +411,14 @@ def test_solve_rsa_places_routable_demand_despite_unroutable_sibling():
 
 
 def test_solve_rsa_protected_demand_honors_avoid_constraint():
-    """Regression: `_place_protected` must thread a demand's own `constraints`
-    into `compute_disjoint_paths`, exactly as `_place_unprotected` already
+    """`_place_protected` must thread a demand's own `constraints`
+    into `compute_disjoint_paths`, exactly as `_place_unprotected`
     threads them into `compute_paths`.
 
     `_model_two_paths()` has exactly two A->B routes (oms-north, oms-south),
     so the ONLY possible disjoint working+protection pair is
-    (oms-north, oms-south). Pre-fix, `_place_protected` ignored `constraints`
-    and would still find and USE that pair even though the demand asked to
-    avoid oms-north -- a real wrong-answer counter-example, not just an
-    exception check. Post-fix, oms-north is pruned before disjoint-pair
-    search, leaving only one surviving route -- no pair of two can be formed,
-    so the demand must come back typed `unplaced` (no exception, no pair that
+    (oms-north, oms-south). The demand asks to avoid oms-north, which leaves one
+    route and no pair, so it must come back typed `unplaced` (no exception, no pair that
     silently crosses the avoided asset)."""
     from multilayer_optical_network.model.allocation import solve_rsa
     n = _model_two_paths()   # A<->B via oms-north AND oms-south (two routes)
@@ -548,10 +530,11 @@ def _model_exponential_parallels_plus_bypass(n_hops: int, parallels_per_hop: int
 
 
 def test_compute_disjoint_paths_finds_bypass_despite_exponential_parallels():
-    """Regression for the audit's Critical emission-cap-starvation finding."""
+    """A node path with very many parallels must not use up the whole emission budget
+    before the bypass route is considered."""
     from multilayer_optical_network.model.solvers import _DISJOINT_EMISSION_CAP
     n_hops, parallels_per_hop = 10, 2
-    # Task-8 fix reviewer's Minor finding: this test's premise depends on
+    # This test's premise depends on
     # 2**n_hops == _DISJOINT_EMISSION_CAP (the chain alone must exactly fill
     # the global budget) -- assert the relationship explicitly so the test
     # doesn't silently stop exercising the starvation path if the constant
@@ -564,15 +547,14 @@ def test_compute_disjoint_paths_finds_bypass_despite_exponential_parallels():
                                  best_effort=False)
     assert res.status is SolverStatus.SOLUTION
     assert res.disjoint is True
-    # Minor finding: also assert the bypass route is actually the one found,
-    # not merely that *some* disjoint pair exists.
+    # The bypass route must be the one found, not merely *some* disjoint pair.
     expected_bypass = tuple(f"oms-by{h}" for h in range(n_hops + 1))
     pair = {res.path_a.oms_sequence, res.path_b.oms_sequence}
     assert expected_bypass in pair
 
 
 def test_compute_disjoint_paths_exhaustive_false_under_genuine_emission_cap_truncation():
-    """Task D: `exhaustive` must honestly report False when the search was
+    """`exhaustive` must honestly report False when the search was
     genuinely truncated. Reuses the exponential-parallels-plus-bypass fixture:
     the chain node path alone emits exactly 2**10=1024==_DISJOINT_EMISSION_CAP
     combos, and the bypass node path emits one more on top -- a true candidate
@@ -595,7 +577,7 @@ def test_compute_disjoint_paths_exhaustive_false_under_genuine_emission_cap_trun
 
 
 def test_compute_disjoint_paths_exhaustive_true_within_cap():
-    """Regression guard: a small topology whose candidate space is nowhere
+    """A small topology whose candidate space is nowhere
     near either cap must report exhaustive=True (the default, un-truncated
     case)."""
     n = _model_two_paths()
@@ -640,13 +622,11 @@ def _model_n_distinct_routes(n_routes: int) -> NetworkModel:
 
 
 def test_compute_disjoint_paths_exhaustive_false_under_candidate_cap_truncation():
-    """Regression: `exhaustive` must detect truncation via
+    """`exhaustive` must detect truncation via
     _DISJOINT_CANDIDATE_CAP alone, not just the emission cap. n_routes = cap+1
     distinct node paths, each contributing exactly one combo (33 total
     emissions, nowhere near _DISJOINT_EMISSION_CAP=1024) -- so ONLY the
-    candidate-path cap binds here. Before this fix, `exhaustive` stayed True
-    in this exact scenario (a false "not known to be truncated" even though
-    one whole route was never even considered)."""
+    candidate-path cap binds here, and one whole route is never considered."""
     from multilayer_optical_network.model.solvers import _DISJOINT_CANDIDATE_CAP
     n = _model_n_distinct_routes(_DISJOINT_CANDIDATE_CAP + 1)
     res = compute_disjoint_paths(n, "A", "B", basis="physical", level="link",
@@ -716,9 +696,8 @@ def _model_single_route_alternating_srlg_planes(n_hops: int, parallels_per_hop: 
 
 
 def test_compute_disjoint_paths_finds_srlg_disjoint_extremes_in_single_node_path():
-    """Regression for the Task-8-fix reviewer's finding: a per-node-path
-    emission cap that truncates ODOMETER-order emission (rather than the
-    node-path count) can throw away a single node path's own most-diverse
+    """A per-node-path emission cap in plain ODOMETER order would throw away a single
+    node path's own most-diverse
     combinations when they sit near the far end of itertools.product's
     enumeration, even though this is the ONLY node path and the global
     emission budget is nowhere near exhausted."""
@@ -739,13 +718,11 @@ def _model_single_route_length_misaligned_srlg_planes(n_hops: int, parallels_per
     _model_single_route_alternating_srlg_planes, but the per-hop physical
     fiber LENGTH is deliberately alternated so plane0's OMS sorts to index 0
     on even hops and index 1 on odd hops (and plane1 the mirror image) under
-    `_oms_between`'s (length, id) sort with weight="length" -- mirroring the
-    second-round reviewer's "conduit A shorter on even hops, longer on odd
-    hops" repro. Because the parallel-index assignment is NOT index-aligned
-    across hops, neither `_hop_combos`' "all index 0" nor "all index 1"
-    diagonal combo is the genuinely SRLG-disjoint pure-plane0/pure-plane1
-    pair -- both diagonals alternate between plane0 and plane1 hop-to-hop and
-    so touch both SRLGs. Only draining a node path's combo iterator past its
+    `_oms_between`'s (length, id) sort with weight="length". Because the
+    parallel-index assignment is NOT index-aligned across hops, neither `_hop_combos`'
+    "all index 0" nor "all index 1" diagonal combo is the genuinely SRLG-disjoint
+    pure-plane0/pure-plane1 pair -- both diagonals alternate between plane0 and plane1
+    hop-to-hop and so touch both SRLGs. Only draining a node path's combo iterator past its
     first per_path_cap share (budget-draining resumption) reaches the true
     pair."""
     n = NetworkModel(modes=ModeRegistry([
@@ -786,13 +763,10 @@ def _model_single_route_length_misaligned_srlg_planes(n_hops: int, parallels_per
 
 
 def test_compute_disjoint_paths_finds_srlg_disjoint_extremes_despite_length_misaligned_parallel_order():
-    """Regression for the SECOND round of Task-8-fix review: diagonal-first
-    ordering only closes the INDEX-ALIGNED subset of the truncation bug. When
-    parallel-option ordering is NOT index-aligned across hops -- here,
-    weight="length" sorting by physical fiber length puts a different plane
-    at index 0 on even vs. odd hops, with nothing to do with SRLG membership
-    -- the diagonal ("all index 0"/"all index 1") combos are NOT the
-    genuinely disjoint pair, and without budget-draining resumption the true
+    """Diagonal-first ordering only helps when parallel options are INDEX-ALIGNED across
+    hops. Here weight="length" sorts by physical fiber length and puts a different plane
+    at index 0 on even vs. odd hops, so the diagonal ("all index 0"/"all index 1") combos
+    are NOT the disjoint pair. Without resuming the parked iterators, the true
     pure-plane0/pure-plane1 pair falls outside the per-node-path cap even
     though the global emission budget (1024) is nowhere near exhausted at
     5-7 hops (32/64/128 combos)."""
@@ -808,12 +782,12 @@ def test_compute_disjoint_paths_finds_srlg_disjoint_extremes_despite_length_misa
         assert pair == {expected_plane0, expected_plane1}, f"n_hops={n_hops}"
 
 
-# ------------------------------------------ round-robin resumption (round 3)
+# ------------------------------------------ round-robin resumption
 
 def _model_trunk_and_planes_shared_stem(
     trunk_hops: int, planes_hops: int, parallels_per_hop: int = 2,
 ) -> NetworkModel:
-    """Reviewer's exact THIRD-round repro: a shared stem A->S, then from S two
+    """A shared stem A->S, then from S two
     parallel S->B routes:
 
     - "trunk": `trunk_hops` hops x `parallels_per_hop` parallels, physically
@@ -896,26 +870,17 @@ def _model_trunk_and_planes_shared_stem(
 
 
 def test_compute_disjoint_paths_round_robin_resumption_closes_greedy_drain_starvation():
-    """Regression for the THIRD round of Task-8-fix review: the round-2 fix's
-    "budget-draining resumption" reintroduced the SAME wrong-answer bug class
-    a third time by draining parked node paths SEQUENTIALLY (one fully to
-    exhaustion/budget-out, then the next) with no fairness discipline.
+    """Parked node paths must be resumed in turns, not one after the other.
 
-    Reviewer's exact repro: shared stem A->S, then two parallel S->B routes --
-    a combo-rich "trunk" (10 hops x 2 parallels = 1024 combos, sorts first
-    under weight="length") and a shorter, length-misaligned "planes" route (6
-    hops x 2 parallels = 64 combos) whose only SRLG-disjoint pair (pure-plane0
-    vs pure-plane1) sits past its own first-pass share and needs resumption to
-    reach (mirrors the round-2 fixture/test above). Under the OLD sequential
-    resumption, trunk is parked first and its 992 remaining combos alone
-    consume the ENTIRE leftover global budget (32+960=992 additional
-    emissions) before planes -- parked second -- is ever resumed at all, so
-    the genuinely disjoint pair is never in the candidate set: a false
-    NO_SOLUTION even though only 96 of the 1024-emission budget was actually
-    needed. Round-robin resumption (one next() per still-live parked iterator
-    per sweep) gives planes a fair, interleaved share of the resumption
-    budget, fully draining its 32 remaining combos within the first 32 sweeps
-    -- long before trunk or the global budget is exhausted."""
+    Shared stem A->S, then two parallel S->B routes -- a combo-rich "trunk" (10 hops x 2
+    parallels = 1024 combos, sorts first under weight="length") and a shorter,
+    length-misaligned "planes" route (6 hops x 2 parallels = 64 combos) whose only
+    SRLG-disjoint pair (pure-plane0 vs pure-plane1) sits past its own first-pass share.
+    Resumed one after the other, trunk (parked first) would use the ENTIRE remaining
+    budget (992 of its combos) before planes is resumed at all: a false
+    NO_SOLUTION although only 96 of the 1024 emissions are needed. Round-robin
+    resumption (one next() per still-live parked iterator
+    per sweep) drains planes' 32 remaining combos within the first 32 sweeps."""
     trunk_hops, planes_hops = 10, 6
     n = _model_trunk_and_planes_shared_stem(trunk_hops=trunk_hops, planes_hops=planes_hops,
                                             parallels_per_hop=2)
@@ -929,7 +894,7 @@ def test_compute_disjoint_paths_round_robin_resumption_closes_greedy_drain_starv
     assert pair == {expected_plane0, expected_plane1}
 
 
-# ---------------------------- saturated-budget diagonal-first (Important #2)
+# ---------------------------- saturated-budget diagonal-first
 
 def _model_saturated_budget_diagonal_extremes(
     n_hops: int = 6, parallels_per_hop: int = 2, n_filler_routes: int = 31,
@@ -942,8 +907,7 @@ def _model_saturated_budget_diagonal_extremes(
     (== _DISJOINT_EMISSION_CAP // _DISJOINT_CANDIDATE_CAP), the first pass
     alone emits exactly 32*32=1024==_DISJOINT_EMISSION_CAP -- the global
     budget is entirely exhausted WITHIN the first pass, so the second-pass
-    resumption (round-robin or the old sequential drain, doesn't matter which)
-    never runs at all. This isolates diagonal-first ordering as the ONLY
+    resumption never runs at all. This isolates diagonal-first ordering as the ONLY
     mechanism that can still deliver a genuinely disjoint pair.
 
     The target route's fibers carry parallel-index-PURE SRLG membership
@@ -1003,16 +967,11 @@ def _model_saturated_budget_diagonal_extremes(
 
 
 def test_compute_disjoint_paths_finds_srlg_disjoint_extremes_under_saturated_budget():
-    """Important #2 (third-round review): the round-1 index-aligned test
-    (`test_compute_disjoint_paths_finds_srlg_disjoint_extremes_in_single_node_path`
-    above) no longer isolates diagonal-first ordering as its guard, because
-    with only ONE node path ever parked, budget-draining resumption --
-    sequential OR round-robin -- drains the ENTIRE remaining product
-    regardless of internal ordering, so the "all-index-1" extreme would be
-    found via resumption alone even if diagonal_first did nothing at all.
-    Diagonal-first is load-bearing ONLY when the global emission budget is
+    """Diagonal-first ordering matters ONLY when the global emission budget is
     exhausted entirely within the first pass (>=32 node paths each with >=32
-    combos, so 32*32==1024==k leaves nothing for resumption to run at all).
+    combos, so 32*32==1024==k leaves nothing for resumption). With a single node path, as
+    in `test_compute_disjoint_paths_finds_srlg_disjoint_extremes_in_single_node_path`
+    above, resumption drains the whole product and would find the pair in any order.
     This test builds exactly that regime and confirms the target route's own
     SRLG-pure index-aligned extremes are still found."""
     from multilayer_optical_network.model.solvers import _DISJOINT_EMISSION_CAP, _DISJOINT_CANDIDATE_CAP

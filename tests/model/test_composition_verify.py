@@ -1,8 +1,7 @@
-"""Task A6: the exact verify pass + composition-error watchdog that runs once
-per accepted placement in allocation._pack, right after a NewLightpathRun with
-gsnr_estimated=True (a COMPOSED GSNR -- see gnpy_adapter/composition.py and
-Task A5's allocation._best_feasible_mode) is provisioned+seeded on the winning
-candidate. objective.verify_and_reseed re-propagates such a run exactly, seeds
+"""The exact check of accepted estimates: allocation._pack calls
+objective.verify_and_reseed right after a NewLightpathRun with gsnr_estimated=True (a
+COMPOSED GSNR -- see gnpy_adapter/composition.py) is provisioned+seeded on the winning
+candidate. It re-propagates such a run exactly, seeds
 `work`'s stored QoTState with the exact (never composed) value, and raises a
 typed ViolationType.COMPOSITION_ERROR if the measured error ever exceeds
 COMPOSITION_ERROR_BOUND_DB.
@@ -10,8 +9,7 @@ COMPOSITION_ERROR_BOUND_DB.
 No real GNPy propagation is exercised here (that is test_composition_gate.py's
 job, against a real synthesizable topology). This file uses a fake QotEvaluator
 whose __call__ (exact) and compose_gsnr (composed) return deliberately
-different, easily distinguished GSNR values -- mirroring test_composition_gate
-.py's _FakeComposeQot -- so every assertion can tell which path a number came
+different GSNR values, so every assertion can tell which path a number came
 from just by comparing it against the two fixed constants.
 """
 import pytest
@@ -203,15 +201,10 @@ def test_watchdog_raises_a_typed_violation_when_the_bound_is_exceeded(monkeypatc
 
 
 def test_watchdog_also_flags_a_bound_respecting_negative_margin_as_mode_infeasible():
-    """Final-review gap: composition is optimistic but BOUNDED (exact <=
-    composed, by at most COMPOSITION_ERROR_BOUND_DB), so a composed GSNR
-    sitting right at `_best_feasible_mode`'s selection boundary can still
-    re-seed a NEGATIVE exact margin even when the measured error never
-    exceeds the bound -- a gap the existing COMPOSITION_ERROR check (which
-    only fires when the error EXCEEDS the bound) does not catch on its own.
-    verify_and_reseed must surface this as a typed MODE_INFEASIBLE finding
-    instead of silently leaving the just-provisioned lightpath's now-
-    infeasible margin unreported."""
+    """A composed GSNR right at `_best_feasible_mode`'s selection boundary can turn into a
+    NEGATIVE exact margin although the error stays inside the bound, so
+    COMPOSITION_ERROR does not fire. verify_and_reseed must then report MODE_INFEASIBLE
+    instead of silently leaving a lightpath that is down."""
     composed_gsnr = REQUIRED_GSNR_DB + 1.0    # == required + design_margin_db (1.0): the selection boundary
     exact_gsnr = 5.85                          # error_db = 0.15, LESS than COMPOSITION_ERROR_BOUND_DB (0.23)
     assert (composed_gsnr - exact_gsnr) < COMPOSITION_ERROR_BOUND_DB
@@ -233,7 +226,7 @@ def test_watchdog_also_flags_a_bound_respecting_negative_margin_as_mode_infeasib
         "the 0.15 dB error stays under COMPOSITION_ERROR_BOUND_DB -- the "
         "existing watchdog check must not trip for this case")
 
-    # (b) the new gap-closing finding IS present.
+    # (b) the MODE_INFEASIBLE finding IS present.
     mode_infeasibles = [v for v in result.violations if v.type is ViolationType.MODE_INFEASIBLE]
     assert len(mode_infeasibles) == 1
     v = mode_infeasibles[0]
@@ -261,18 +254,17 @@ def test_watchdog_also_flags_a_bound_respecting_negative_margin_as_mode_infeasib
     assert instance.type == "mode_infeasible"
     assert set(flat) == set(ModeInfeasibleViolation.model_fields)
 
-    # (d) the capacity-0 consequence (existing, unchanged behaviour) really is
-    # in effect -- this test only adds the REPORT, not the mechanism.
+    # (d) the lightpath really is down.
     qs = work.get_qot_state(lp.id)
     assert qs.mode_feasible is False
     assert qs.gsnr_db == pytest.approx(exact_gsnr)
 
 
 def test_estimated_flag_marks_composed_runs_in_tool_results():
-    """Spec 8.2's open question, answered: an agent reading a route_service result
-    must be able to tell a composed (optimistic by up to the bound) GSNR from an exact
-    one. route_service is read-only and never reaches the verify pass, so without this
-    flag every restoration candidate would report an unqualified optimistic number."""
+    """An agent reading a route_service result must be able to tell a composed (optimistic
+    by up to the bound) GSNR from an exact one. route_service is read-only and never
+    reaches the verify pass, so without this flag every restoration candidate would report
+    an unqualified optimistic number."""
     demands = [{"id": "d1", "src": "A", "dst": "Z", "demand_gbps": BITRATE_GBPS}]
 
     composed_model = _one_route_model()
@@ -298,11 +290,10 @@ def test_verify_pass_costs_two_propagations_per_new_run_not_per_candidate():
     saved. Count them."""
     model = _two_route_model()
     qot = _CountingComposeQot(exact_gsnr=EXACT_GSNR, composed_gsnr=COMPOSED_GSNR)
-    # A single PROTECTED demand: unlike the unprotected branch (which stops at
-    # the first full-rate candidate -- Task 5's perf fix), the protected branch
-    # always explores the WHOLE k-best frontier (disjoint_pairs searches WITHIN
-    # the candidate set -- see _pack's own comment), so both of this model's
-    # routes get scored via composition before working+protection (one new run
+    # A single PROTECTED demand: unlike the unprotected branch (which stops at the first
+    # candidate that carries the whole demand), the protected branch explores the WHOLE
+    # k-best frontier, since a disjoint pair is searched WITHIN it. So both of this
+    # model's routes are scored via composition before working+protection (one new run
     # each) are accepted.
     demands = [{"id": "d1", "src": "A", "dst": "Z", "demand_gbps": BITRATE_GBPS,
                "protected": True}]
@@ -329,25 +320,15 @@ def test_verify_pass_costs_two_propagations_per_new_run_not_per_candidate():
 
 
 def test_ordering_fix_survives_a_later_demands_cross_lightpath_invalidation():
-    """The brief flagged _pack's verify-then-refresh ordering as subtle:
-    the per-iteration corrective re-seed loop blindly replays the WHOLE
-    accumulated all_seeded list, including entries from demands placed in
-    EARLIER iterations. Without refreshing an earlier demand's all_seeded
-    entry right after ITS OWN verify_and_reseed call, a LATER demand that
-    shares an OMS with it (and so invalidates its QoT via
-    NetworkModel._invalidate_qot_sharing_oms when its own new lightpath is
-    provisioned) would have that later iteration's corrective re-seed loop
-    replay the STALE COMPOSED value still sitting in all_seeded, silently
-    reverting demand 1's exact correction.
+    """After each demand, _pack writes the whole accumulated all_seeded list back,
+    including entries of demands placed EARLIER. So an earlier demand's entry must be
+    replaced by its exact value right after its verify_and_reseed call; otherwise a LATER
+    demand sharing an OMS would silently restore the composed value.
 
     Two full-mode demands on the single-OMS fixture: demand 2 cannot groom
-    onto demand 1's (fully consumed) lightpath, so it must light its own new
-    lightpath -- on the SAME (only) OMS, guaranteeing demand 2's provisioning
-    invalidates demand 1's already-verified-and-corrected QoT. Asserting on
-    BOTH lightpaths' FINAL stored QoTState (after the whole _pack run,
-    including demand 2's own corrective re-seed and verify pass) proves the
-    refresh-after-verify step actually survives this end-to-end, not just in
-    isolation."""
+    onto demand 1's (fully consumed) lightpath, so it lights its own on the SAME (only)
+    OMS, which clears demand 1's exact value. Both lightpaths must end the
+    whole _pack run with the exact one."""
     model = _one_route_model()
     qot = _CountingComposeQot(exact_gsnr=EXACT_GSNR, composed_gsnr=COMPOSED_GSNR)
     demands = [

@@ -1,4 +1,4 @@
-"""Step TX (S2-3 + S3-9): the transponder launch power (which sets the TX-OSNR
+"""The transponder launch power (which sets the TX-OSNR
 noise floor, noise_tx = tx_power / tx_osnr_linear) is a separate parameter from the
 power at which a channel reaches the first ROADM (pch).
 

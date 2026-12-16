@@ -83,9 +83,9 @@ def test_exposure_working_only_intersects():
 
 
 def test_exposure_both_paths_intersect_is_the_latent_correlation_case():
-    """Scenario 1: working and protection were SRLG-disjoint at design time,
+    """Working and protection were SRLG-disjoint at design time,
     but a newly injected risk group spans them both (e.g. a storm cone over
-    both aerial spans). This is the load-bearing signal."""
+    both aerial spans)."""
     n = _model_two_paths()
     n.define_risk_group(
         rg_id="rg-storm-cone",
@@ -133,11 +133,10 @@ def test_exposure_service_with_no_protection_path():
 
 
 def test_level_node_is_never_weaker_than_level_link():
-    """Regression for the audit's Critical level='node' inversion finding.
-    A single-hop OMS compared against ITSELF must NOT be reported disjoint at
-    level='node' -- node-disjointness must never be weaker than
-    link-disjointness (the standard graph-theory implication: vertex-disjoint
-    paths are automatically edge-disjoint, never the other way round)."""
+    """A single-hop OMS compared against ITSELF must NOT be reported disjoint at
+    level='node': node-disjointness must never be weaker than
+    link-disjointness (vertex-disjoint paths are automatically edge-disjoint, never the
+    other way round)."""
     model = _model_two_paths()
     node_keys = path_basis_keys(model, ("oms-north",), basis="physical", level="node")
     link_keys = path_basis_keys(model, ("oms-north",), basis="physical", level="link")
@@ -176,22 +175,16 @@ def _model_three_node_chain() -> NetworkModel:
 
 
 def test_path_basis_keys_includes_own_terminal_roadm_when_not_a_true_endpoint():
-    """Regression: path_basis_keys previously built its physical footprint
-    from oms_seq_asset_set, which -- by its own docstring -- never includes
-    an OMS-sequence's terminal (destination) ROADM. A risk-group/SRLG naming
-    ONLY that terminal ROADM could then never register as a correlation,
-    regardless of whether it was actually this path's own mandated endpoint
-    or a genuinely distinct, relevant asset. The fix switches to
-    lightpath_footprint (which does include the terminal ROADM) with the
-    exclusion applied afterward, so only a NON-endpoint terminal ROADM newly
-    registers -- a real endpoint stays excluded (unactionable, per
-    test_disjointness_endpoints.py's
+    """A risk group or SRLG naming ONLY a path's terminal (destination) ROADM must count,
+    unless that ROADM is the path's own mandated endpoint. path_basis_keys therefore uses
+    lightpath_footprint, which includes the terminal ROADM (oms_seq_asset_set does not),
+    and excludes the true endpoints afterwards (see test_disjointness_endpoints.py's
     test_srlg_over_only_endpoint_roadm_does_not_collapse).
 
     oms-A-B's positional terminal is roadm_B. With explicit endpoints=
     ("A","C") -- the true demand spans the whole A->C journey, of which this
     leg is only the first hop -- B is NOT a true endpoint of this leg, so a
-    risk group naming only roadm_B must now register."""
+    risk group naming only roadm_B must register."""
     n = _model_three_node_chain()
     n.define_risk_group(rg_id="rg-on-B", asset_ids=("roadm_B",))
 

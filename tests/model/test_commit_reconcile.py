@@ -83,7 +83,7 @@ def test_partial_commit_then_reconcile_surfaces_drift():
     assert "lpX" in store.current()._lightpaths       # first op actuated
     assert "lpY" not in store.current()._lightpaths   # second failed
 
-    # Regression: CommitResult must name which op failed and why, not just a
+    # CommitResult must name which op failed and why, not just a
     # count -- reconcile() alone tells you WHAT didn't land, not WHY the
     # actuator rejected it.
     assert len(result.failures) == 1
@@ -142,8 +142,8 @@ def test_commit_plan_standing_baseline_admits_plan_blocked_only_by_pre_existing_
 
 
 def test_reconcile_on_evicted_intended_snapshot_returns_drift_not_raise():
-    """Regression for the audit's Important finding: reconcile() must not
-    raise a bare KeyError when the intended snapshot was evicted."""
+    """reconcile() must not raise a bare KeyError when the intended snapshot was
+    evicted."""
     from multilayer_optical_network.model.network import NetworkModel
     from multilayer_optical_network.model.modes import ModeRegistry
     from multilayer_optical_network.model.assets import TransceiverMode

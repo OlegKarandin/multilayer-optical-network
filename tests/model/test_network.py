@@ -44,9 +44,8 @@ def test_oms_requires_existing_elements():
 
 
 def test_optical_node_shadow_registry_is_gone():
-    # S1-6: the OpticalNode class and its _optical_nodes registry were written,
-    # cloned, and never read. Lock the removal so nobody resurrects a second,
-    # perpetually-drifting node store alongside _roadms/_transceivers.
+    # There is one store of sites, _roadms/_transceivers. A second one next to it would
+    # drift out of step.
     import multilayer_optical_network.model.assets as assets
     assert not hasattr(assets, "OpticalNode")
     n = _bare()
@@ -143,8 +142,7 @@ def test_set_service_protection_path_rejects_non_contiguous_path():
 
 
 def test_add_service_rejects_duplicate_id():
-    """Regression for the audit's Important finding: add_service must not
-    silently overwrite an existing same-id service's paths."""
+    """add_service must not silently overwrite an existing same-id service's paths."""
     n = _model_with_service()   # already defines service "svc" with working_path=("ip1",)
     with pytest.raises(ValueError, match="already exists"):
         n.add_service(Service(id="svc", src_router="R-A", dst_router="R-B",
@@ -153,10 +151,10 @@ def test_add_service_rejects_duplicate_id():
     assert n.get_service("svc").working_path == ("ip1",)
 
 
-# ---------------------------------------------------------------- Task 1: finding 1
-# add_ip_link must validate a_router/z_router the same way it already
-# validates lightpath_id, instead of letting a typo'd router id become a
-# dangling reference that only surfaces later in get_ip_topology/routing.
+# ----------------------------------------------------------------
+# add_ip_link must validate a_router/z_router as it validates lightpath_id: a typo'd
+# router id would otherwise be a dangling reference that only surfaces later in
+# get_ip_topology/routing.
 
 def test_add_ip_link_rejects_unknown_a_router():
     n = _bare()
@@ -188,7 +186,7 @@ def test_add_ip_link_rejects_unknown_z_router():
     assert n.list_ip_links() == ()
 
 
-# ---------------------------------------------------------------- Task 1: finding 2
+# ----------------------------------------------------------------
 # add_service must reject a non-contiguous path at creation time, not just on
 # the later set_service_working_path/set_service_protection_path setters.
 
@@ -232,11 +230,9 @@ def test_add_service_accepts_empty_paths():
     assert n.get_service("svc").working_path == ()
 
 
-# ---------------------------------------------------------------- Task 1: finding 4
-# Every add_* registry (except add_service/define_risk_group, already guarded)
-# must reject a duplicate id rather than silently overwriting the existing
-# entry -- same footgun class, same fix pattern, across the remaining 9
-# registries.
+# ----------------------------------------------------------------
+# Every add_* registry must reject a duplicate id rather than silently overwriting the
+# existing entry (add_service and define_risk_group are tested elsewhere).
 
 def _seeded_full_model() -> NetworkModel:
     """One of everything, so each duplicate-id test can re-add with the same

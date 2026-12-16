@@ -2,10 +2,7 @@
 
 Grooms demands onto surviving lightpaths' residual capacity and lights new
 lightpaths (one transponder per new-run endpoint) otherwise. Resource exhaustion
-is a typed `partial`/`no_solution`, never an exception. These tests preserve the
-legacy intents (greenfield consumes transponders; scarce inventory -> partial; no
-inventory -> no_solution; protected consumes more and yields two disjoint legs;
-protected insufficient -> unplaced) against the new AllocationResult shape.
+is a typed `partial`/`no_solution`, never an exception.
 """
 import pytest
 
@@ -138,7 +135,7 @@ def test_protected_insufficient_inventory_unplaced():
 
 
 def test_solve_allocation_threads_one_grid_through_layered_and_placement(monkeypatch):
-    """S7-12 fix: build_layered_graph and place_demands must share one
+    """build_layered_graph and place_demands must share one
     SpectrumGrid instance per demand placement."""
     import multilayer_optical_network.model.multilayer_graph as _mg
 
@@ -160,9 +157,8 @@ def test_solve_allocation_threads_one_grid_through_layered_and_placement(monkeyp
 
 
 def test_pack_records_unplaced_on_service_id_collision():
-    """Regression for the audit's Important finding: _pack must not crash
-    when a demand id collides with an existing service id -- it must record
-    the demand as unplaced with a clear reason."""
+    """_pack must not crash when a demand id collides with an existing service id -- it
+    must record the demand as unplaced with a clear reason."""
     from multilayer_optical_network.model.ip_assets import Service
 
     n = _two_routes()
@@ -176,8 +172,7 @@ def test_pack_records_unplaced_on_service_id_collision():
 
 
 def test_pack_leaves_no_phantom_service_for_unroutable_demand():
-    """Regression for the audit's Important finding: a brand-new demand id
-    (no collision) that fails a downstream check -- here, insufficient
+    """A brand-new demand id (no collision) that fails a later check -- here, insufficient
     transponder inventory, discovered only after the route is harvested --
     must not leave a phantom Service(working_path=()) registered on `work`.
     It must show up only in AllocationResult.unplaced."""
@@ -193,7 +188,7 @@ def test_pack_leaves_no_phantom_service_for_unroutable_demand():
 
 
 def test_pack_leaves_no_phantom_service_for_unreachable_demand():
-    """Same regression, via the 'no feasible route' branch: src and dst have
+    """The same via the 'no feasible route' branch: src and dst have
     routers but no OMS path connects them at all."""
     n = NetworkModel(modes=_modes())
     for node in ("A", "Z"):
@@ -213,34 +208,17 @@ def test_pack_leaves_no_phantom_service_for_unreachable_demand():
 
 
 # --------------------------------------------------------------------------
-# Final-review Finding 1: Task 4's cross-lightpath QoT invalidation (any
-# lightpath sharing an OMS with a newly-provisioned one has its QoT wiped)
-# fires when a LATER provisioning call in the same _pack run invalidates an
-# EARLIER call's just-seeded QoT, leaving that earlier lightpath with NO QoT
-# state at all. Real solver, real GNPy adapter throughout -- no mocks.
+# Lighting a lightpath clears the recorded QoT of every lightpath sharing an OMS with it,
+# so a LATER provisioning call in one _pack run can wipe what an EARLIER one seeded.
+# Every lightpath must still end up with QoT. Real solver, real GNPy adapter -- no mocks.
 
 
 def test_apply_candidate_self_corrects_seed_wiped_by_sibling_run():
-    """Mechanism-level reproduction of manifestation (a): TWO new-lightpath
-    runs sharing one physical OMS WITHIN A SINGLE apply_candidate call
-    (Task 6's confirmed-real co-located-siblings scenario, reusing Task 6's
-    own mesh fixture from test_fill_policy.py).
-
-    Final-review Fix 1: apply_candidate now re-applies every seed IT
-    collected in one corrective pass before returning, so calling it ALONE
-    (no caller-side re-seed needed) already leaves both co-located
-    lightpaths with correct QoT state. This closes manifestation (a) in the
-    general case (not just via _pack's external accumulation) and fixes
-    score_candidate/score_pair's scoring under-count, since those scorers
-    call apply_candidate/provision_new_runs directly and never saw _pack's
-    post-loop accumulation.
-
-    Formerly (pre-fix) this test pinned the RAW bug: apply_candidate alone
-    left exactly one of the two co-located lightpaths with no QoT state,
-    fixed only by the caller re-applying the returned `seeded` pairs. That
-    is no longer the contract -- apply_candidate's own return value is
-    still provided (and still needed by _pack for the CROSS-DEMAND case,
-    see below), but the immediate post-call state is now already correct."""
+    """TWO new-lightpath runs sharing one physical OMS WITHIN A SINGLE apply_candidate
+    call (fixture from test_fill_policy.py). Lighting the second wipes the first's QoT;
+    apply_candidate must write every seed it collected back before returning, because
+    score_candidate/score_pair rely on it alone. (The returned `seeded` pairs are for
+    _pack, where a later demand can wipe them again; see below.)"""
     from multilayer_optical_network.model.ip_assets import Service
     from multilayer_optical_network.model.multilayer_graph import build_layered_graph
     from multilayer_optical_network.model.allocation import make_adapter_evaluator
@@ -267,11 +245,8 @@ def test_apply_candidate_self_corrects_seed_wiped_by_sibling_run():
 
     seeded = objective_mod.apply_candidate(work, target, svc)
 
-    # apply_candidate provisioned 2 new lightpaths sharing oms_C_M; the
-    # second one's provisioning invalidates the first's just-seeded QoT
-    # (Task 4's cross-lightpath invalidation) DURING the call, but Fix 1's
-    # corrective pass at the end of apply_candidate's own body re-applies
-    # both seeds before returning -- so NEITHER is left missing.
+    # The second of the two new lightpaths on oms_C_M wiped the first's QoT during the
+    # call; neither may be left without it.
     assert len(seeded) == 2, "expected exactly the 2 new co-located runs to be seeded"
     missing = [lp_id for lp_id, _st in seeded
               if _no_qot_state(work, lp_id)]
@@ -279,10 +254,8 @@ def test_apply_candidate_self_corrects_seed_wiped_by_sibling_run():
         f"apply_candidate alone should leave zero co-located lightpaths "
         f"without QoT state post-fix; got missing={missing}")
 
-    # The returned `seeded` tuple is still correct/complete -- allocation.py's
-    # _pack still needs it for the CROSS-DEMAND case (a later demand's
-    # provisioning wiping an earlier demand's already-correct lightpath,
-    # which no single apply_candidate call can see or fix on its own).
+    # The returned `seeded` tuple is complete: allocation.py's _pack needs it when a later
+    # demand's provisioning wipes an earlier demand's lightpath.
     for lp_id, state in seeded:
         assert not _no_qot_state(work, lp_id)
 
@@ -301,10 +274,8 @@ def _line_three_node_model():
     spanning (oms_C_M, oms_M_Z); d2 (C->M) lights its own lightpath on
     oms_C_M alone. Different IP endpoints (Z vs M) mean d2 can never groom
     onto d1's lightpath, so both ALWAYS light fresh lightpaths that share
-    physical OMS oms_C_M -- the cross-demand manifestation (c): d2's later
-    provisioning (Task 4's cross-lightpath invalidation) wipes d1's
-    just-seeded QoT within one `_pack` run, deterministically, independent of
-    any grooming/residual-capacity edge case."""
+    oms_C_M, and d2's provisioning wipes d1's just-seeded QoT within one
+    `_pack` run, whatever the residual capacity."""
     from multilayer_optical_network.model.topology_import import model_from_abstract_graph
 
     graph = {
@@ -353,15 +324,9 @@ def _place_cross_demand_scenario():
 
 
 def test_pack_reseeds_qot_for_colocated_new_lightpaths_across_demands():
-    """End-to-end through the real solve_allocation_model/_pack. BEFORE
-    Finding 1's fix (verified by temporarily disabling _pack's corrective
-    re-seed pass and re-running this exact scenario): d2's provisioning
-    shares oms_C_M with d1's already-provisioned, already-seeded lightpath,
-    so Task 4's cross-lightpath invalidation wipes d1's QoT and nothing ever
-    re-seeds it -- work.get_qot_state(lp_d1) raised LookupError. AFTER the
-    fix, both new lightpaths carry valid QoT state in the returned `work`,
-    matching solve_allocation_model's own 'byte-for-byte the state a real
-    commit would produce' contract."""
+    """End-to-end through the real solve_allocation_model/_pack: d2's provisioning wipes
+    the QoT of d1's lightpath (shared oms_C_M), and _pack must write it back, so that both
+    new lightpaths carry valid QoT in the returned `work`."""
     result, work, lp_d1, lp_d2 = _place_cross_demand_scenario()
 
     for lp_id in (lp_d1, lp_d2):
@@ -371,10 +336,10 @@ def test_pack_reseeds_qot_for_colocated_new_lightpaths_across_demands():
 
 def test_pack_reseed_keeps_total_margin_from_skipping_colocated_lightpath():
     """evaluate_objective's total_margin loop silently `continue`s past any
-    lightpath with no recorded QoT state. Confirms that, post-fix, NEITHER
-    of the two co-located lightpaths from the cross-demand scenario above is
-    silently skipped: total_margin must equal the direct sum of both
-    lightpaths' own margin_db (there are no other lightpaths in this model)."""
+    lightpath with no recorded QoT state. NEITHER of the two co-located
+    lightpaths from the cross-demand scenario above may be skipped: total_margin must
+    equal the direct sum of both lightpaths' own margin_db
+    (there are no other lightpaths in this model)."""
     from multilayer_optical_network.model.objective import evaluate_objective
 
     result, work, lp_d1, lp_d2 = _place_cross_demand_scenario()
@@ -384,29 +349,22 @@ def test_pack_reseed_keeps_total_margin_from_skipping_colocated_lightpath():
                  + work.get_qot_state(lp_d2).margin_db)
 
     obj = evaluate_objective(work)
-    # Every lightpath in the model has a QoT state post-fix, so total_margin
-    # is exactly their sum -- no silent skip.
+    # Every lightpath has a QoT state, so total_margin is exactly their sum.
     assert obj.total_margin == pytest.approx(direct_sum)
 
 
 def test_pack_per_iteration_reseed_lets_later_demand_groom_onto_earlier_lightpath():
-    """Final-review Fix 2: manifestations (b)/(c). Before this fix, _pack's
-    corrective re-seed ran ONCE after the whole demand loop -- so a lightpath
-    wiped mid-loop by a co-located sibling read as cap=0 to _residual_gbps
-    (multilayer_graph) for every demand routed in between, and a later
-    demand that could have groomed onto it lit a redundant new lightpath
-    instead (a real, wrong placement decision, not just a stale reading).
+    """_pack must write wiped QoT back after EACH demand, not once at the end. Until then
+    a wiped lightpath reads as zero residual capacity, and a later demand that could have
+    groomed onto it lights a redundant new lightpath: a wrong placement, not just a stale
+    reading.
 
     Three demands over `_line_three_node_model` (C-M-Z, both 80 km OMS):
     d1 (C->Z, 50 Gbps) lights a lightpath spanning both OMS hops; d2
-    (C->M, 50 Gbps) lights its own lightpath on oms_C_M alone, sharing
-    physical OMS with d1's and wiping d1's just-seeded QoT (Task 4's
-    cross-lightpath invalidation -- same mechanism as the cross-demand test
-    above). d3 (C->Z, 10 Gbps) has the SAME endpoints as d1 and easily fits
-    in d1's residual capacity (100G-or-better mode minus 50 Gbps already
-    carried) -- but only if d1's QoT reads correctly when d3 routes, which
-    now happens because the per-iteration re-seed (not just the final,
-    post-loop one) fixes d1 immediately after d2's iteration completes."""
+    (C->M, 50 Gbps) lights its own lightpath on oms_C_M alone, wiping d1's QoT. d3
+    (C->Z, 10 Gbps) has the SAME endpoints as d1 and easily fits in d1's residual
+    capacity (100G-or-better mode minus 50 Gbps already carried) -- but only if d1's QoT
+    reads correctly when d3 routes."""
     from multilayer_optical_network.model.solvers import SolverStatus
 
     n = _line_three_node_model()
@@ -443,7 +401,7 @@ def test_pack_per_iteration_reseed_lets_later_demand_groom_onto_earlier_lightpat
 
 
 # ---------------------------------------------------------------------------
-# min_residual_gbps filtering in _pack (Task 4: capacity-filtered LPE edges)
+# min_residual_gbps filtering in _pack (capacity-filtered LPE edges)
 # ---------------------------------------------------------------------------
 
 from multilayer_optical_network.model.ip_assets import Service
@@ -453,7 +411,7 @@ from tests.model.test_multilayer_graph import (
 
 
 def test_pack_prefers_a_new_lightpath_over_a_degraded_groom():
-    """The 10-of-400 case. lp-AB has 30G residual against a 40G demand; a fresh
+    """lp-AB has 30G residual against a 40G demand; a fresh
     lightpath on a free slot carries all 40. Without a capacity filter the
     groom sits on the cheapest edge, wins Yen's, and `restored = min(demand,
     groom_cap, new_cap)` reports shortfall=10."""
@@ -526,8 +484,8 @@ def test_protected_pack_still_finds_a_disjoint_pair():
 
 
 # ---------------------------------------------------------------------------
-# Whole-branch review, Finding 1: `stop_when` must not truncate the frontier
-# ahead of the materializability filter (`_harvest_alloc`).
+# `stop_when` must not truncate the frontier ahead of the materializability filter
+# (`_harvest_alloc`).
 # ---------------------------------------------------------------------------
 
 from multilayer_optical_network.model.assets import Lightpath
@@ -567,8 +525,8 @@ def test_stop_when_does_not_truncate_before_the_materializability_filter():
 
 
 # ---------------------------------------------------------------------------
-# Whole-branch review, Finding 2: the min_residual_gbps filter needs a fallback
-# on the PROTECTED branch too, not only when it empties the candidate list.
+# The min_residual_gbps filter needs a fallback on the PROTECTED branch too, not only
+# when it empties the candidate list.
 # ---------------------------------------------------------------------------
 
 

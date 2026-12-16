@@ -138,7 +138,7 @@ def test_simulate_down_link_drops_its_services():
 
 
 def test_simulate_link_without_qot_is_total_not_raise():
-    # S5-4: a lightpath provisioned before recompute has no recorded QoT.
+    # A lightpath provisioned before recompute has no recorded QoT.
     # simulate_ip_routing is a read tool and must not raise LookupError out of it;
     # the link reports a distinct "unknown" state (capacity None), never down.
     from multilayer_optical_network.model import ip_routing
@@ -160,7 +160,7 @@ def test_simulate_link_without_qot_is_total_not_raise():
 
 
 def test_down_links_includes_idle_down_link():
-    # S5-5: a down link carrying no traffic is still an outage. down_links must
+    # A down link carrying no traffic is still an outage: down_links must
     # enumerate every down link, not only the loaded ones.
     from multilayer_optical_network.model import ip_routing
     n = _two_link_model()  # no services -> both links idle
@@ -169,7 +169,7 @@ def test_down_links_includes_idle_down_link():
     util = {u.ip_link_id: u for u in res.utilizations}
     assert util["ipBC"].down is True
     assert util["ipBC"].offered_gbps == 0.0
-    assert "ipBC" in res.down_links      # idle-but-down now enumerated
+    assert "ipBC" in res.down_links      # idle but down
     assert "ipAB" not in res.down_links  # healthy link stays out
 
 
@@ -186,7 +186,7 @@ def test_reroute_repins_working_path():
                           demand_gbps=120.0, working_path=("ipAB", "ipBC")))
     n.set_service_working_path("svc-AC", ("ipAC",))
     assert n.get_service("svc-AC").working_path == ("ipAC",)
-    # Load now lands on ipAC, not the old two-hop path.
+    # Load lands on ipAC, not on the two-hop path.
     load = ip_routing.offered_load_per_direction(n)
     assert load["ipAC", "R-A"] == 120.0
     assert load["ipAB", "R-A"] == 0.0
@@ -243,7 +243,7 @@ def test_affected_services_includes_protection_path():
     assert ip_routing.affected_services(n, "lpBC") == ("svc-AC",)
 
 
-# --- Phase 7 Task 2: removal + failover-aware routing + 1:1 reservation ---
+# --- removal + failover-aware routing + 1:1 reservation ---
 from multilayer_optical_network.model.assets import Amplifier as _Amp, Fiber as _Fiber, OMS as _OMS, Lightpath as _LP, FiberType as _FT, TransceiverMode as _TM, ROADM
 from multilayer_optical_network.model.ip_assets import IPLink as _IPLink, Service as _Svc
 from multilayer_optical_network.model.qot import QoTState as _QoT
@@ -291,9 +291,8 @@ def test_remove_lightpath_also_unbinds_ip_link():
 
 
 def test_remove_lightpath_is_idempotent():
-    # Regression: a second remove_lightpath on an already-gone id must be a
-    # no-op, matching remove_ip_link's documented idempotent contract, not a
-    # bare KeyError.
+    # A second remove_lightpath on an already-gone id must be a no-op, matching
+    # remove_ip_link's documented idempotent contract, not a bare KeyError.
     m = _model_with_service()
     m.remove_lightpath("lpAB")
     m.remove_lightpath("lpAB")   # must not raise
@@ -301,7 +300,7 @@ def test_remove_lightpath_is_idempotent():
 
 
 def test_is_contiguous_path_on_dangling_link_returns_false_not_raise():
-    # Regression: is_contiguous_path itself must be safe on a dangling ip_path
+    # is_contiguous_path itself must be safe on a dangling ip_path
     # entry (the documented valid state left by remove_lightpath/
     # remove_ip_link), not just safe-by-convention-of-its-callers.
     from multilayer_optical_network.model.ip_routing import is_contiguous_path

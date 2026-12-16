@@ -138,8 +138,7 @@ def test_top_n_truncates_disjoint_pairs_in_generation_order(diamond):
 
 
 def test_hybrid_placement_endpoint_exclusion_needs_explicit_endpoints(diamond):
-    """Regression for the audit's Critical cross-implementation-disagreement
-    finding. Lights a lightpath on the M1->B leg, then builds a hybrid
+    """Lights a lightpath on the M1->B leg, then builds a hybrid
     placement whose TRUE physical order is new(A->M1) followed by
     reused(lpM1B) -- the opposite of placement_footprint_keys' unconditional
     reused-then-new concatenation. Without explicit endpoints, the interior
@@ -159,13 +158,11 @@ def test_hybrid_placement_endpoint_exclusion_needs_explicit_endpoints(diamond):
     keys_with_endpoints = placement_footprint_keys(
         model, hybrid, basis="physical", level="node", endpoints=("A", "B"))
 
-    # BOTH now include phys keys as a floor (task-6 fix: level="node" is never
-    # weaker than level="link"). Empirically-verified exact key sets (see
-    # task-6-report.md fix section for the computation):
+    # Both key sets include phys keys: level="node" is never weaker than level="link".
     #
-    # keys_no_endpoints (BROKEN/positional inference): M1 is wrongly treated
+    # keys_no_endpoints (endpoints inferred from the order): M1 is wrongly treated
     # as a mandated endpoint (first.src == last.dst == M1 under the
-    # concatenation's positional order), so it's excluded -- and A/B, the
+    # concatenation's order), so it's excluded -- and A/B, the
     # TRUE endpoints, are wrongly kept as node keys and A's roadm survives in
     # phys keys (only roadm_A appears; roadm_M1 does NOT, because M1 is
     # excluded).
@@ -175,13 +172,12 @@ def test_hybrid_placement_endpoint_exclusion_needs_explicit_endpoints(diamond):
         "phys:aM1Ba", "phys:aM1Bb", "phys:fM1B", "phys:omsM1B",
         "phys:roadm_A",
     })
-    # Discriminating negatives called out explicitly: the interior transit
-    # node M1 (and its ROADM) must NOT appear when endpoints are inferred
-    # positionally -- this is the exact bug this test exists to catch.
+    # The interior transit node M1 (and its ROADM) does NOT appear when endpoints are
+    # inferred from the order: that is the mistake explicit endpoints avoid.
     assert "node:M1" not in keys_no_endpoints
     assert "phys:roadm_M1" not in keys_no_endpoints
 
-    # keys_with_endpoints (FIXED/explicit endpoints=("A","B")): the TRUE
+    # keys_with_endpoints (explicit endpoints=("A","B")): the TRUE
     # demand endpoints A/B are excluded, leaving the real transit node M1
     # (and its roadm) as the only node-level key -- a second placement
     # sharing M1 would correctly read as correlated.
@@ -196,52 +192,31 @@ def test_hybrid_placement_endpoint_exclusion_needs_explicit_endpoints(diamond):
 
 
 def test_route_service_and_check_disjointness_agree_on_hybrid_placements(diamond):
-    """The cross-implementation property test the audit called for: the
-    layered engine's disjoint_pairs (with explicit endpoints) and the flat
-    engine's solvers.check_disjointness must agree on the SAME hybrid pair --
-    and the scenario must be built so that the FIXED and BROKEN (positional-
-    inference) layered verdicts actually differ, or the agreement assertion
-    is vacuous (task-5 review finding: the original version of this test
-    shared only the ingress ROADM `roadm_A`, which both the fixed and the
-    broken code happened to exclude, so `disjoint=True` either way -- the
-    assertion passed even with `endpoints` silently ignored).
+    """The layered engine's disjoint_pairs (with explicit endpoints) and the flat
+    engine's solvers.check_disjointness must agree on the SAME hybrid pair. The
+    scenario is built so that the verdict depends on `endpoints`; otherwise the
+    agreement would hold even if they were silently ignored.
 
-    Task-6 (48a751d) correctly made level="node" include phys keys as a floor
-    (two vertex-disjoint paths are automatically edge-disjoint, so node-level
-    must never be weaker than link-level). That fix had a side effect here:
-    the ORIGINAL version of this scenario routed `other` back onto the SAME
-    OMS `omsM1B` that `hybrid`'s reused lightpath rides, so once phys keys are
-    a floor, both the FIXED and BROKEN layered verdicts detect that shared
-    span regardless of whether `endpoints` is wired correctly -- masking the
-    thing this test exists to catch.
+    `hybrid` and `other` share NODE M1 but no span: `other` reaches M1 over the extra
+    M2->M1 edge (`omsM2M1`) and leaves it over a test-local PARALLEL M1->B OMS
+    (`omsM1B2`, its own amps + fiber). A shared span would be found with or without
+    endpoints, because level="node" includes the phys keys.
 
-    To restore genuine discrimination, `other` is routed over a test-local
-    PARALLEL M1->B OMS (`omsM1B2`, fresh amps + fiber, distinct ids from
-    `omsM1B`) instead of the shared one, reached via the extra M2->M1 edge
-    (`omsM2M1`). `hybrid` and `other` then share NODE M1 but via physically
-    DISTINCT spans -- so the phys-key floor no longer overlaps, and the
-    verdict genuinely depends on whether `endpoints` correctly excludes A/B
-    (FIXED) vs. wrongly excludes M1 (BROKEN):
-
-    - FIXED (endpoints=("A","B")): hybrid's keys = {node:M1, phys:roadm_M1,
+    - With endpoints=("A","B"): hybrid's keys = {node:M1, phys:roadm_M1,
       ...hybrid's own spans}; other's keys = {node:M1, node:M2, phys:roadm_M1,
       ...other's own spans}; shared = {node:M1, phys:roadm_M1} -> NOT
-      disjoint.
-    - BROKEN (no endpoints, positional inference off the reused-then-new
-      concatenation ("omsM1B","omsAM1")): infers M1 as the mandated endpoint
-      (first.src == last.dst == M1) and wrongly keeps A/B instead; hybrid's
+      disjoint. Correct.
+    - Without endpoints, inferred from the reused-then-new
+      concatenation ("omsM1B","omsAM1"): M1 is taken as the mandated endpoint
+      (first.src == last.dst == M1) and A/B are kept instead; hybrid's
       keys = {node:A, node:B, ...hybrid's own spans, phys:roadm_A} (no M1/
-      roadm_M1 at all); other's keys are unaffected (single ordered
-      NewLightpathRun, positional inference happens to work); shared = {} ->
-      disjoint.
+      roadm_M1 at all); other's keys are the same as above (a single ordered
+      NewLightpathRun, for which the inference works); shared = {} ->
+      disjoint. Wrong.
 
-    These verdicts are opposite, verified empirically against the real code
-    (see task-6-report.md fix section for the exact computed key sets) -- so
-    this scenario can actually catch `endpoints` being silently dropped. The
-    flat engine is then fed the TRUE physical-order OMS sequences (new-then-
-    reused for the hybrid leg, matching how a real caller like
-    plan.service_oms_sequence would walk the IP path) and must agree with the
-    FIXED layered verdict, not the broken one."""
+    The flat engine gets the TRUE physical-order OMS sequences (new-then-
+    reused for the hybrid leg, the order in which plan.service_oms_sequence walks
+    the IP path) and must agree with the correct verdict."""
     from multilayer_optical_network.model.solvers import check_disjointness
     model = diamond
     model.add_lightpath(Lightpath("lpM1B", ("omsM1B",), "100G", 193.5e12))
@@ -252,11 +227,8 @@ def test_route_service_and_check_disjointness_agree_on_hybrid_placements(diamond
     model.add_fiber(Fiber("fM2M1", "aM2M1a", "aM2M1b", 40.0, "SSMF"))
     model.add_oms(OMS("omsM2M1", "M2", "M1", ("roadm_M2", "aM2M1a", "fM2M1", "aM2M1b")))
 
-    # Test-local PARALLEL M1->B OMS (distinct amps/fiber/id from omsM1B),
-    # mirroring how omsM2M1 above is added locally. `other` routes over this
-    # instead of the shared omsM1B, so hybrid and other overlap at node M1
-    # only -- never at a shared span -- restoring genuine endpoints-kwarg
-    # discrimination (Finding 2, task-6 review).
+    # Test-local PARALLEL M1->B OMS (distinct amps/fiber/id from omsM1B): `other` routes
+    # over it, so hybrid and other overlap at node M1 only, never at a shared span.
     model.add_amplifier(Amplifier("aM1Ba2", "advanced_toy", 20.0, 5.5))
     model.add_amplifier(Amplifier("aM1Bb2", "advanced_toy", 20.0, 5.5))
     model.add_fiber(Fiber("fM1B2", "aM1Ba2", "aM1Bb2", 60.0, "SSMF"))
@@ -271,16 +243,14 @@ def test_route_service_and_check_disjointness_agree_on_hybrid_placements(diamond
                                         15.0, 100.0, src_node="A", dst_node="B"),),
         restored_gbps=100.0, shortfall_gbps=0.0)
 
-    # FIXED layered verdict: explicit endpoints, correctly excludes A/B only.
+    # With explicit endpoints: correctly excludes A/B only.
     fixed_pairs = disjoint_pairs(model, [hybrid, other], basis="physical", level="node",
                                  best_effort=True, top_n=5, endpoints=("A", "B"))
     fixed_disjoint = bool(fixed_pairs) and fixed_pairs[0].disjoint
 
-    # BROKEN layered verdict: no endpoints, positional inference wrongly
-    # treats M1 as hybrid's mandated endpoint and excludes it instead of A/B.
-    # Since `other` no longer shares a span with `hybrid` (parallel omsM1B2),
-    # there is nothing left for the phys-key floor to catch once M1 itself is
-    # excluded from hybrid's keys -- so BROKEN genuinely disagrees with FIXED.
+    # Without endpoints: M1 is wrongly taken as hybrid's mandated endpoint and excluded
+    # instead of A/B. `other` shares no span with `hybrid`, so nothing is left to show
+    # the overlap, and the verdict differs.
     broken_pairs = disjoint_pairs(model, [hybrid, other], basis="physical", level="node",
                                   best_effort=True, top_n=5)
     broken_disjoint = bool(broken_pairs) and broken_pairs[0].disjoint
@@ -292,7 +262,7 @@ def test_route_service_and_check_disjointness_agree_on_hybrid_placements(diamond
     # Flat engine, fed the TRUE physical-order OMS sequence for the hybrid
     # leg (new A->M1 run, then the reused M1->B lightpath -- the order a real
     # caller like plan.service_oms_sequence would walk the IP path in), must
-    # agree with the FIXED layered verdict, not the broken one.
+    # agree with the verdict found with explicit endpoints.
     flat = check_disjointness(model, ("omsAM1", "omsM1B"), ("omsAM2", "omsM2M1", "omsM1B2"),
                               "physical", "node")
 

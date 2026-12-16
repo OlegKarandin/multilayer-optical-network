@@ -41,11 +41,9 @@ def test_branch_is_isolated_from_parent():
     store = SnapshotStore(initial=_seed())
     parent = store.create()
     branch = store.branch(parent)
-    # A branch's working copy is mutated through current(). Task 12 fix:
-    # branch() clones AGAIN before storing (like create/restore/put already
-    # do), so the branch's own stored point-in-time snapshot does NOT change
-    # retroactively when current() is mutated afterward -- only current()
-    # itself reflects the live mutation.
+    # A branch's working copy is mutated through current(). branch() stores its own
+    # clone (as create/restore/put do), so the branch's stored point-in-time snapshot
+    # does NOT change when current() is mutated afterward.
     store.current().add_amplifier(Amplifier(id="amp-new",
         type_variety="advanced_toy", gain_db=20.0, nf_db=5.5))
     with pytest.raises(KeyError):
@@ -82,7 +80,7 @@ def test_unknown_id_raises():
         store.get("nope")
 
 
-# -- Task 6 diff tests (appended here) --------------------------------------
+# -- diff -------------------------------------------------------------------
 
 def test_diff_added_oms():
     store = SnapshotStore(initial=_seed())
@@ -122,7 +120,7 @@ def test_diff_modified_lightpath_mode():
     assert "lp1" in diff["lightpaths"]["modified"]
 
 
-# --- Phase 7 Task 1: clone() (already landed C3), diff_models, SnapshotStore.put ---
+# --- clone(), diff_models, SnapshotStore.put ---
 from multilayer_optical_network.model.snapshots import diff_models
 
 
@@ -149,12 +147,10 @@ def test_diff_models_matches_store_diff():
 
 
 def test_diff_models_registry_set_matches_model_state():
-    """Guard for finding #6: diff_models' 14 hand-written registry lines must
+    """diff_models' hand-written registry lines must
     track every dict/set state container NetworkModel actually carries, so a
-    newly added registry can't silently drift out of diff/reconcile the way
-    _roadms/_transceivers once did (commit 490e3f4 had to add them after they
-    existed on the model but were missing from diff_models -- meaning a
-    branch that changed a ROADM would have silently diffed as unchanged).
+    newly added registry can't silently drift out of diff/reconcile (a
+    branch that changed it would diff as unchanged).
     Derives the expected set from the model's own __dict__ instead of
     hand-listing it a second time, so this test can't drift the same way."""
     model = _empty_model()
@@ -177,9 +173,9 @@ def test_put_registers_external_model():
 
 
 def test_get_returns_the_same_frozen_object_on_repeat_calls():
-    """#1 fix: get() must stop cloning on every call -- the object identity
+    """get() must not clone on every call -- the object identity
     returned is stable across repeat get()s of the same id (it's the one
-    frozen object stored at write time, not a fresh clone each time)."""
+    frozen object stored at write time)."""
     store = SnapshotStore(initial=_seed())
     sid = store.create()
     first = store.get(sid)
@@ -189,7 +185,7 @@ def test_get_returns_the_same_frozen_object_on_repeat_calls():
 
 
 def test_create_is_put_of_current():
-    """#3 fix: create() has no behavior of its own beyond put(current())."""
+    """create() has no behavior of its own beyond put(current())."""
     store = SnapshotStore(initial=_seed())
     store.current().set_qot_state("lp1",
         QoTState(gsnr_db=20.0, osnr_db=22.0, margin_db=3.0))
@@ -198,13 +194,12 @@ def test_create_is_put_of_current():
 
 
 def test_reap_returns_none():
-    """#4 fix: every call site discards reap()'s return value; make the
-    contract explicit instead of building a tuple nobody reads."""
+    """reap() returns nothing: no caller needs a list of what it removed."""
     store = SnapshotStore(initial=_seed(), ttl_seconds=10.0)
     assert store.reap() is None
 
 
-# --- Task 3: TTL reap wiring + ROADM/Transceiver diff keys -----------------
+# --- TTL reap wiring + ROADM/Transceiver diff keys -------------------------
 
 def test_create_reaps_expired_snapshots(monkeypatch):
     """SnapshotStore.reap() must be called lazily on create() so an expired
@@ -269,9 +264,8 @@ def test_diff_models_reports_transceiver_add():
 
 
 def test_branch_clones_before_storing_so_restore_reaches_the_branch_point():
-    """Regression for the audit's Important branch()-aliasing finding:
-    branch() must clone before storing, like create()/restore()/put() already
-    do, so snapshot_restore(branch_id) rolls back to the BRANCH POINT, not
+    """branch() must clone before storing, like create()/restore()/put(),
+    so snapshot_restore(branch_id) rolls back to the BRANCH POINT, not
     whatever current() has since been mutated into."""
     store = SnapshotStore(initial=_seed())
     store.current().set_qot_state("lp1",

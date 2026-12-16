@@ -35,9 +35,8 @@ def _line3() -> NetworkModel:
 
 
 def test_new_runs_are_direction_contiguous_through_intermediate_node():
-    """Regression: place_demands must not emit a new lightpath whose oms_sequence
-    walks OMS against their travel direction (multilayer_graph:174 added each OMS
-    in BOTH directions, so a 0->2 route could pick oms_1_0 for the 0->1 hop)."""
+    """place_demands must not emit a new lightpath whose oms_sequence walks an OMS
+    against its travel direction (e.g. oms_1_0 for the 0->1 hop of a 0->2 route)."""
     m = _line3()
     g = build_layered_graph(m)
     cands = place_demands(m, g, _ConstQot(), src="0", dst="2",
@@ -257,9 +256,8 @@ def test_new_only_budget_not_starved_by_layer_variants(monkeypatch):
 def _two_parallel_oms_model() -> NetworkModel:
     """Two parallel A->B OMS (oms-AB-1, oms-AB-2) on physically-separate fibers,
     no existing lightpath. A new A->B lightpath can be lit on EITHER fiber, so
-    both routes must be enumerable. On a plain nx.DiGraph the two WLE edges share
-    the ordered vertex pair ((WL,A,lam)->(WL,B,lam)) per slot and the second
-    overwrites the first (S7-13), collapsing them to one route."""
+    both routes must be enumerable. On a plain nx.DiGraph the two WLE edges would share
+    one ordered vertex pair per layer and the second would overwrite the first."""
     n = NetworkModel(modes=ModeRegistry([_TM_helper()]))
     n.register_fiber_type(_FT("SSMF", 0.2))
     for a in ("p1a", "p1z", "p2a", "p2z"):
@@ -272,8 +270,7 @@ def _two_parallel_oms_model() -> NetworkModel:
 
 
 def test_parallel_oms_both_routes_enumerable():
-    """S7-13: both parallel A->B fibers must surface as distinct new-lightpath
-    routes; the DiGraph WL-layer overwrite silently kept only the last-added one."""
+    """Both parallel A->B fibers must surface as distinct new-lightpath routes."""
     n = _two_parallel_oms_model()
     g = build_layered_graph(n)
     res = place_demands(n, g, FakeQot(15.0), src="A", dst="B",
@@ -298,7 +295,7 @@ def _f(slot: int) -> float:
 
 def _line4_model() -> NetworkModel:
     """Importer-built A-B-C-D line, one directed OMS per hop in each direction.
-    Used for the incomparable-signatures case (spec §3.1's counter-example)."""
+    Used for the incomparable-signatures case."""
     graph = {
         "nodes": [{"id": n} for n in ("A", "B", "C", "D")],
         "edges": [
@@ -345,9 +342,9 @@ def test_empty_network_builds_exactly_one_layer():
 def test_dominated_signature_is_dropped():
     """Slot 0 lit on oms-AB-1 -> signature(0)={oms-AB-2}; every other slot is free on
     both -> signature={oms-AB-1,oms-AB-2}. {oms-AB-2} is a strict subset, so slot 0's
-    class is DOMINATED and dropped: 2 candidate classes -> 1 layer. (The old cap
-    heuristic built both.) The low slot is not lost — it is handed out at assignment
-    time by first_fit_slot; see test_assignment_uses_a_dominated_low_slot."""
+    class is DOMINATED and dropped: 2 candidate classes -> 1 layer. The low slot
+    is not lost — it is handed out at assignment time by first_fit_slot; see
+    test_assignment_uses_a_dominated_low_slot."""
     n = _two_parallel_oms_model()
     n.add_lightpath(_L("lp0", ("oms-AB-1",), "100G", 191.4e12))     # slot 0
     n.set_qot_state("lp0", QoTState(gsnr_db=15.0, osnr_db=30.0, margin_db=3.0))
@@ -473,7 +470,7 @@ def test_assignment_uses_a_dominated_low_slot():
 
 
 # ---------------------------------------------------------------------------
-# O2: hoist the offered-load map
+# The offered-load map is built once
 # ---------------------------------------------------------------------------
 
 def _two_ip_bound_lightpaths_model() -> NetworkModel:
@@ -493,8 +490,8 @@ def _two_ip_bound_lightpaths_model() -> NetworkModel:
 
 
 def test_offered_load_map_built_once_per_graph_build(monkeypatch):
-    """S5-8/S7-8: the offered-load map is built ONCE per build_layered_graph,
-    not rebuilt inside the per-lightpath loop (O(L·S) -> O(L+S))."""
+    """The offered-load map is built ONCE per build_layered_graph,
+    not inside the per-lightpath loop (O(L+S) instead of O(L·S))."""
     from multilayer_optical_network.model import ip_routing
     n = _two_ip_bound_lightpaths_model()
     calls = {"n": 0}
@@ -523,11 +520,8 @@ def test_groom_or_new_finds_hybrid_groom_plus_new():
 
 
 def test_residual_gbps_treats_unseeded_qot_as_zero_not_a_crash():
-    """Regression for the audit's Critical finding: a lightpath with a bound
-    IP link but NO recorded QoT state (the state left by provision_lightpath,
-    a live single-op tool that never seeds or recomputes QoT) must read as
-    zero residual capacity, not raise LookupError -- consistent with the
-    no-IP-link branch three lines above in the same function."""
+    """A lightpath with a bound IP link but NO recorded QoT state (freshly lit, not
+    recomputed) must read as zero residual capacity, not raise LookupError."""
     n = NetworkModel(modes=ModeRegistry([
         TransceiverMode(id="100G", bitrate_gbps=100.0, required_gsnr_db=12.0,
                         symbol_rate_baud=32e9, channel_spacing_hz=100e9)]))
@@ -549,7 +543,7 @@ def test_residual_gbps_treats_unseeded_qot_as_zero_not_a_crash():
 
 
 # ---------------------------------------------------------------------------
-# min_residual_gbps tests (Task 4: capacity-filtered LPE edges)
+# min_residual_gbps tests (capacity-filtered LPE edges)
 # ---------------------------------------------------------------------------
 
 
@@ -580,7 +574,7 @@ def test_min_residual_defaults_to_todays_behaviour():
 
 
 # ---------------------------------------------------------------------------
-# B2: accept-time slot assignment
+# accept-time slot assignment
 # ---------------------------------------------------------------------------
 
 def _shared_oms_two_run_model() -> NetworkModel:

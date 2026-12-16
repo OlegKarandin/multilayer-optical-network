@@ -122,7 +122,7 @@ def test_risk_groups_dict_carries_metadata():
 
 
 # ---------------------------------------------------------------------------
-# New tests for Task 7 serializers
+# Serializers of solver results
 # ---------------------------------------------------------------------------
 from multilayer_optical_network.model import views
 from tests.model.test_ip_routing import _two_link_model
@@ -181,7 +181,7 @@ def test_affected_services_dict_shape():
 
 
 def test_validation_report_dict_flattens_detail_for_every_violation_type():
-    """Regression guard: validate.py's finding-builder detail-dict keys and
+    """validate.py's finding-builder detail-dict keys and
     violations.py's Pydantic model fields must stay in lock-step. If someone
     renames a key in one place and not the other, this test catches it --
     model_validate raises on a missing/extra required field."""
@@ -256,8 +256,7 @@ def test_validation_report_dict_sanitizes_nonfinite_floats_when_flattened():
 
 
 def test_violation_dict_falls_back_to_invalid_plan_on_schema_drift():
-    """New structural guard (finding: violations.py/views.py de-dup): if
-    validate.py's detail dict and violations.py's Pydantic model ever drift
+    """If validate.py's detail dict and violations.py's Pydantic model ever drift
     (a field renamed on one side and not the other), _violation_dict must not
     raise a raw pydantic.ValidationError out of a tool call -- CLAUDE.md's
     "typed, never exceptions" rule -- it must convert the drift into a typed

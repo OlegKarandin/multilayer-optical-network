@@ -1,4 +1,4 @@
-"""S1-7: physics mutations must invalidate stale QoT so ip_link_capacity_gbps
+"""Physics mutations must invalidate stale QoT so ip_link_capacity_gbps
 never silently serves a capacity read off a mode/impairment that changed."""
 import pytest
 from multilayer_optical_network.model.assets import FiberType, Fiber, Amplifier, OMS, ROADM, Lightpath, TransceiverMode
@@ -66,7 +66,7 @@ def test_apply_loss_delta_clears_qot_of_a_lightpath_crossing_the_fiber():
 
 def test_add_lightpath_clears_qot_for_lightpath_sharing_the_oms():
     """Provisioning a new channel changes NLI for every channel already
-    co-propagating on the same OMS -- lp1's recorded QoT is now stale and must
+    co-propagating on the same OMS -- lp1's recorded QoT is then stale and must
     read as unknown (LookupError), not the value recorded before lp2 was lit,
     until the next recompute repopulates it."""
     n = _model()

@@ -42,7 +42,7 @@ def test_yaml_loader_snr_threshold_matches_file():
 
 
 def test_yaml_loader_reads_per_format_symbol_rate(tmp_path):
-    """S2-4: a format that declares its own symbol_rate_gbaud overrides the
+    """A format that declares its own symbol_rate_gbaud overrides the
     file-level default; formats without one inherit the default."""
     yaml_text = (
         "channel_spacing_ghz: 100\n"
@@ -63,14 +63,14 @@ def test_yaml_loader_reads_per_format_symbol_rate(tmp_path):
 
 def test_yaml_loader_defaults_roll_off_when_absent():
     """modulation_formats.yaml has no roll_off key anywhere; every mode must
-    still get the 0.15 scalar that used to be hardcoded in the adapter."""
+    get the default of 0.15."""
     reg = default_modes()
     for m in reg.list():
         assert m.roll_off == 0.15
 
 
 def test_yaml_loader_reads_per_format_roll_off(tmp_path):
-    """Mirrors S2-4's symbol_rate_gbaud pattern: a format that declares its own
+    """As for symbol_rate_gbaud: a format that declares its own
     roll_off overrides the file-level default; formats without one inherit it."""
     yaml_text = (
         "channel_spacing_ghz: 100\n"

@@ -1,14 +1,8 @@
-"""`only_missing=True` is the scoping optimization that makes gating a
-single-op mutation with a validate_plan-equivalent check viable cost-wise:
-recompute_qot_under_loading should skip the real GNPy call for any lightpath
-that already has a stored QoTState, since the model's own mutators (add/
-remove/set_mode's targeted _invalidate_qot_sharing_oms, apply_nf_delta/
-apply_loss_delta's span-scoped clear) are what's responsible for marking exactly
-what went stale. Two correctness properties matter most: (1) it must not skip
-work that's actually needed (validated by the disjoint-route-untouched case
-below), and (2) it must never suppress the failed-asset sentinel re-derivation
-(S8-1), which relies on running unconditionally every call regardless of
-staleness.
+"""`only_missing=True` makes recompute_qot_under_loading skip the GNPy call for any
+lightpath that already has a stored QoTState, which keeps checking a single change cheap.
+It relies on the model's mutators clearing exactly what went stale. Two properties matter
+most: (1) it must not skip work that is needed, and (2) it must never skip the check for
+failed assets, which has to run on every call.
 """
 from multilayer_optical_network.gnpy_adapter import adapter as adapter_module
 from multilayer_optical_network.model.assets import Lightpath
@@ -60,8 +54,7 @@ def test_only_missing_skips_lightpaths_with_a_stored_qot_state(monkeypatch):
 
 
 def test_only_missing_false_still_recomputes_everything(monkeypatch):
-    """Default behavior (every other existing caller) is unaffected: nothing
-    is skipped regardless of what's already stored."""
+    """By default nothing is skipped, whatever is already stored."""
     model, store = _two_disjoint_lightpaths()
     calls = _count_gated_qot_calls(monkeypatch)
     recompute_qot_under_loading(model=model, store=store,
@@ -70,11 +63,8 @@ def test_only_missing_false_still_recomputes_everything(monkeypatch):
 
 
 def test_only_missing_still_reapplies_failed_sentinel_over_a_stale_entry():
-    """The highest-stakes correctness property: mark_failed never invalidates
-    _qot_state (S8-1's own docstring: recompute re-derives the sentinel from
-    failed_assets() every call, unconditionally). only_missing must not let a
-    PRESENT-but-now-wrong real QoT value survive a mutation that later marks
-    one of its own crossed assets failed."""
+    """mark_failed leaves the stored QoT as it is, so a lightpath that has just lost an
+    asset still has its old feasible value. only_missing must not trust it."""
     model, store = _two_disjoint_lightpaths()
     feasible_lp1 = model.get_qot_state("lp1")
     assert feasible_lp1.margin_db > float("-inf")  # sanity: a real, finite value
@@ -83,7 +73,7 @@ def test_only_missing_still_reapplies_failed_sentinel_over_a_stale_entry():
     fiber_id = next(iter(model.get_oms("oms_A_M").elements))
     model.mark_failed((fiber_id,))
 
-    # lp1's entry is still the old, now-stale FEASIBLE value -- mark_failed
+    # lp1's entry is still the stale FEASIBLE value -- mark_failed
     # did not touch _qot_state. only_missing=True must still overwrite it.
     assert model.get_qot_state("lp1") == feasible_lp1
 

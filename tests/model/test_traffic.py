@@ -129,7 +129,7 @@ def test_protected_fraction_count_and_hub_priority():
 
 def test_generate_demands_reproduces_frozen_german_17_fixture():
     """The seeded generator reproduces the checked-in operating-scenario demand set
-    byte-for-byte — the durable, GNPy-free replacement for hand-written demands."""
+    byte-for-byte."""
     fix = json.loads(
         (_REPO / "tests/fixtures/german_17_demands_seed0.json").read_text(encoding="utf-8"))
     graph = json.loads(reference_topology("german_17").read_text(encoding="utf-8"))["graph"]
@@ -209,9 +209,8 @@ def test_pair_density_degenerate_all_dropped_returns_empty_list():
 # ------------------------------------------------- protection_constraints
 
 def test_protection_constraints_attach_only_to_protected_demands():
-    """Regression for the audit's Important finding: generate_demands must be
-    able to request a non-default basis/level for every protected demand it
-    emits -- otherwise every synthesized operating network is stuck at
+    """generate_demands must be able to request a non-default basis/level for every
+    protected demand it emits -- otherwise every synthesized operating network is stuck at
     physical/link disjointness with no way to ask for srlg/risk_group."""
     n = _star_model()
     constraints = {"basis": "risk_group", "level": "link"}
@@ -226,8 +225,7 @@ def test_protection_constraints_attach_only_to_protected_demands():
 
 
 def test_protection_constraints_default_none_preserves_old_shape():
-    """Backward-compat guard: omitting protection_constraints must reproduce
-    today's exact demand shape (no 'constraints' key at all)."""
+    """Without protection_constraints, demands have no 'constraints' key at all."""
     n = _star_model()
     demands = generate_demands(n, seed=0, scale=3000.0, protected_fraction=0.5)
     assert demands

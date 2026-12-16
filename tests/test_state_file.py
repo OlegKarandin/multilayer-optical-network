@@ -24,8 +24,7 @@ from multilayer_optical_network.testing import TOPOLOGY, _bare, _built
 
 
 def _round_trip_model(*, design_margin_db: float = 0.0):
-    """`_bare()`'s 3-node ring, with `design_margin_db` set the way Task A1
-    threads it through the model constructor -- reused by the design-margin
+    """`_bare()`'s 3-node ring with a given `design_margin_db`, for the design-margin
     persistence tests below, which don't need lightpaths/services, only the
     attribute and a topology `_write_pair` can fingerprint against."""
     m = _bare()
@@ -81,9 +80,8 @@ def test_format_version_is_one():
 def _model():
     """Bare 3-node ring, then one lightpath + IP link + service laid on by hand.
 
-    Hand-built rather than driven through build_operating_network: this task
-    tests the SERIALIZER, so the fixture must pin exact ids and field values
-    the assertions can name. Task 3 adds the realistic packer-built round-trip.
+    Hand-built rather than driven through build_operating_network, so that the
+    assertions can name exact ids and field values.
     """
     modes = default_modes()
     m = model_from_abstract_graph(TOPOLOGY["graph"], modes=modes)
@@ -114,7 +112,7 @@ def test_dump_state_emits_the_four_build_registries():
 
 def test_dump_state_round_trips_every_qot_field():
     # limiting_element_id is the 4th QoTState field and the easy one to drop;
-    # diff_models compares whole QoTState objects, so dropping it fails Task 3.
+    # diff_models compares whole QoTState objects, so dropping it shows in the round trip.
     q = dump_state(_model(), fingerprint="f", meta={})["lightpaths"][0]["qot"]
     assert q == {"gsnr_db": 16.5, "osnr_db": 30.25, "margin_db": 1.7,
                  "limiting_element_id": "amp_a_b_0"}
@@ -293,9 +291,9 @@ def test_load_round_trips_the_design_margin(tmp_path):
 
 
 def test_state_file_without_design_margin_loads_as_zero(tmp_path):
-    """Backward compatibility: every file written before this change was built with no
-    design margin at all, so an ABSENT key means 0.0 -- not the current default, which
-    would retroactively reinterpret the margins already stored in those files."""
+    """A file without the key was built with no design margin at all, so an ABSENT key
+    means 0.0 -- not the default, which
+    would reinterpret the margins already stored in that file."""
     m = _round_trip_model(design_margin_db=0.75)
     topo, state = _write_pair(tmp_path, m)
     doc = json.loads(state.read_text(encoding="utf-8"))

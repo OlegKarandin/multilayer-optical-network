@@ -46,7 +46,7 @@ def test_import_tiny_graph_builds_optical_layer():
 
 
 def test_import_fiber_a_end_z_end_match_oms_element_adjacency():
-    """S3-add-4 follow-up: Fiber.a_end/z_end must match the fiber's actual
+    """Fiber.a_end/z_end must match the fiber's actual
     predecessor/successor in the OMS elements chain, not skip the booster amp
     for span 0."""
     n = model_from_abstract_graph(_tiny_graph(), modes=_reg())
@@ -103,7 +103,7 @@ def test_import_rejects_nf_count_span_count_mismatch():
 
 
 def test_import_rejects_num_spans_count_mismatch():
-    """S3-add-5 follow-up: num_spans disagreeing with the resolved span count
+    """num_spans disagreeing with the resolved span count
     must fail loudly rather than import silently."""
     graph = {
         "nodes": [{"id": 0}, {"id": 1}],

@@ -124,7 +124,7 @@ def test_build_records_the_parameters_it_was_given(monkeypatch, topo, tmp_path):
     assert params["pair_density"] == 0.02
 
 
-# --- Task A2: --design-margin-db threads into model construction + meta.params ---
+# --- --design-margin-db threads into model construction + meta.params ---
 
 def test_design_margin_db_flag_is_set_on_the_model_before_the_build_runs(
         monkeypatch, topo, tmp_path):
@@ -180,7 +180,7 @@ def test_design_margin_db_is_none_in_meta_params_when_flag_omitted(
     assert params["design_margin_db"] is None
 
 
-# --- Important #2: --out is validated before the (expensive) build runs ---
+# --- --out is validated before the (expensive) build runs ---
 
 def test_out_parent_directory_must_exist_before_the_build_runs(
         monkeypatch, topo, tmp_path, capsys):
@@ -204,7 +204,7 @@ def test_out_in_an_existing_directory_proceeds_to_the_build(monkeypatch, topo, t
     assert out.exists()
 
 
-# --- Important #3: the CLI's flag -> builder-keyword wiring ---
+# --- the CLI's flag -> builder-keyword wiring ---
 
 def _capture_build(monkeypatch, report):
     """Like _patch_build, but records every keyword build_operating_network
@@ -289,7 +289,7 @@ def test_protection_constraints_direct_best_effort_alone():
     assert build_cli._protection_constraints(args) == {"best_effort": True}
 
 
-# --- Minor #7: NO_SOLUTION gate ordering and remediation hints ---
+# --- NO_SOLUTION gate ordering and remediation hints ---
 
 def test_no_solution_gate_is_checked_before_the_zero_demands_gate(
         monkeypatch, topo, tmp_path, capsys):
@@ -330,7 +330,7 @@ def test_unplaced_warning_names_a_remediation_flag_for_a_known_limit(
     assert "--max-util-cap" in err or "--target-mean-util" in err
 
 
-# --- Task 2: the CLI must wire a HarvestCache into the evaluator ---
+# --- the CLI must wire a HarvestCache into the evaluator ---
 
 def test_cli_wires_a_harvest_cache_into_the_evaluator(monkeypatch, tmp_path):
     """FillPolicy.FULL's harvest fast path is gated on `harvest_cache is not
@@ -365,16 +365,14 @@ def test_cli_wires_a_harvest_cache_into_the_evaluator(monkeypatch, tmp_path):
         f"CLI must pass a HarvestCache to make_adapter_evaluator; got {seen!r}")
 
 
-# --- Task A8: the CLI must wire an IncrementCache into the evaluator ---
+# --- the CLI must wire an IncrementCache into the evaluator ---
 
 def test_cli_wires_an_increment_cache_into_the_evaluator(monkeypatch, tmp_path):
-    """Composition (`AdapterEvaluator.compose_gsnr`) is gated on `increment_cache
-    is not None` (allocation.make_adapter_evaluator's docstring). Without one,
-    `_best_feasible_mode` always falls through to exact propagation and the
-    ~3.6x propagation-count reduction tests/model/test_propagation_budget.py
-    measures (69 -> 19 on the frozen german_17 fixture) never reaches
-    production -- exactly the gap this test closes. Safe to wire
-    unconditionally here: model.design_margin_db defaults to 0.5 dB, above
+    """Without an `increment_cache`, `AdapterEvaluator.compose_gsnr` is off,
+    `_best_feasible_mode` always propagates exactly, and the build loses the ~3.6x lower
+    propagation count (69 -> 19 on the frozen german_17 demand set, see
+    tests/model/test_propagation_budget.py). Safe to wire
+    unconditionally: model.design_margin_db defaults to 0.5 dB, above
     composition.COMPOSITION_ERROR_BOUND_DB (0.23 dB), and every composed run
     is re-verified exactly on accept (objective.verify_and_reseed) regardless
     of the margin in effect."""

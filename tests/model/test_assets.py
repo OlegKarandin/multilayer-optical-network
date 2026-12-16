@@ -46,7 +46,7 @@ def test_lightpath_uses_oms_sequence_no_slot_width_no_margin():
 
 
 def test_risk_group_metadata_is_read_only_and_defensively_copied():
-    # S1-1: a frozen dataclass carrying a bare dict is only shallow-frozen —
+    # A frozen dataclass carrying a bare dict is only shallow-frozen —
     # rg.metadata[k] = v mutates it. Store a read-only mapping instead.
     rg = RiskGroup(id="rg1", asset_ids=("a",), metadata={"severity": "high"})
     assert rg.metadata["severity"] == "high"

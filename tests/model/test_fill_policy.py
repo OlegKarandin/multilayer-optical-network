@@ -3,8 +3,8 @@
 ACTUAL probes against the channels lit at probe time — order-dependent,
 optimistic. FULL (default) probes against a fully-loaded comb so the delivered
 mode is chosen to stay feasible as the network fills: order-independent and
-margin-stable. FULL is acceptance-time only; the operating recompute is
-untouched (see the plan's acceptance-only decision).
+margin-stable. FULL is acceptance-time only; the operating recompute uses the
+channels really lit.
 """
 import pytest
 
@@ -93,8 +93,8 @@ def test_solve_rsa_full_downshifts_relative_to_actual():
 
 
 def test_solve_rsa_defaults_to_full_downshift():
-    """With the flipped default, solve_rsa (no fill_policy) now behaves as FULL:
-    the dense comb forces the margin-stable lower mode, matching an explicit FULL."""
+    """solve_rsa without a fill_policy behaves as FULL: the dense comb forces the
+    margin-stable lower mode, matching an explicit FULL."""
     qot = ChannelCountQot()
     demand = [{"id": "d1", "src": "A", "dst": "Z"}]
     default = solve_rsa(_one_route(), qot, demand)                       # no policy arg
@@ -122,20 +122,13 @@ def test_solve_allocation_full_is_order_independent():
     assert set(order1.values()) == {"100G"}                    # FULL comb -> 100G
 
 
-# ----------------------------------------------- S7-10: co-located new runs (real adapter)
+# ----------------------------------------------- co-located new runs (real adapter)
 #
-# Task 6 investigation: the multilayer_graph module docstring's Stage 7
-# assumptions flagged an "assumed OMS-disjoint" precondition for new-lightpath
-# runs within one placement -- unproven, and audited as "plausible/theoretical,
-# not concretely reproduced". This section builds the mesh fixture the audit
-# didn't have time to build (WLIN/WLOUT+EXPRESS lets a later run re-enter a
-# physical span an earlier sibling in the SAME placement already used, at a
-# different wavelength) and drives it with the REAL GNPy adapter under
-# FillPolicy.ACTUAL. Confirmed real: ~0.03 dB optimism on an 800 km/10-span
-# shared OMS (place_demands QoT'd each run against the committed spectrum
-# snapshot only, missing the uncommitted sibling's channel). Fixed in
-# multilayer_graph.place_demands (see its S7-10 comment); this test is the
-# regression.
+# Two new-lightpath runs of ONE placement can share a physical span at different
+# wavelengths (the WLIN/WLOUT split + EXPRESS let a later run re-enter it). Neither is
+# committed, so under FillPolicy.ACTUAL place_demands must add each run's channel to the
+# other's probe. Without that, a run was rated ~0.03 dB too high on an 800 km/10-span
+# shared OMS (measured with the real GNPy adapter).
 
 from multilayer_optical_network.model.assets import Lightpath
 from multilayer_optical_network.model.topology_import import model_from_abstract_graph
@@ -160,26 +153,22 @@ def _shared_oms_mesh_model():
     C, on a different wavelength) after grooming through D -- the mechanism
     that lets two new-lightpath runs in ONE placement share a physical OMS.
     oms_C_M is 800 km/10 spans (NLI-sensitive: ~0.03-0.08 dB per extra
-    co-propagating channel, confirmed against the real adapter -- a single
-    80 km span measured near-zero sensitivity, per the Task 5 finding this
-    investigation was warned about). J-K-L is disconnected from the rest.
+    co-propagating channel, measured with the real adapter; a single
+    80 km span showed next to none). J-K-L is disconnected from the rest.
 
-    S8-x (post dominance-maximal layers): the two same-direction traversals of
-    oms_C_M need to land on TWO DIFFERENT dominance-maximal classes -- same
-    class would mean the same (WLout,C,c)/(WLin,M,c) vertices for both, which a
-    simple-path search can't revisit. A signature that is merely a strict
-    SUBSET of the fully-free signature gets dominated and dropped (S7-14), so
-    partial occupancy no longer buys extra layers "for free" the way the old
-    per-slot cap did -- the grid must have NO fully-free slot at all, or the
-    all-OMS-free signature dominates everything down to one layer. Every slot
+    The two same-direction traversals of oms_C_M need TWO DIFFERENT wavelength layers:
+    on one layer both would use the same (WLout,C,c)/(WLin,M,c) vertices, which a
+    simple-path search can't revisit. A layer exists only for a free-slot signature that
+    is not contained in another, so the grid must have NO fully-free slot, or that one
+    signature would swallow the rest. Every slot
     here is lit on either span J-K or span K-L (never both, never neither, and
     never on C-M), producing exactly two pairwise-INCOMPARABLE
     signatures (all but J-K, all but K-L), both of which still contain
     oms_C_M free -- so the C->M hop is enumerable on either layer, and the two
-    runs land on different ones. lp-bg-CM (unchanged) separately gives a
+    runs land on different ones. lp-bg-CM separately gives a
     non-empty ACTUAL occupancy on oms_C_M itself, needed so the GSNR
-    comparison below isn't accidentally masked by compute_qot's
-    auto-pad-to-2-channel dummy (see the comment at the assertion site)."""
+    comparison below isn't masked by the helper channel compute_qot adds to a
+    single one."""
     graph = {
         "nodes": [{"id": x} for x in ("C", "M", "D", "Z", "J", "K", "L")],
         "edges": [
@@ -209,10 +198,8 @@ def _runs_using(placement, oms_id):
 
 
 def test_place_demands_finds_two_new_runs_sharing_an_oms():
-    """Mechanism check: FillPolicy.ACTUAL isn't the only thing under test --
-    first confirm place_demands' own path search actually produces a
-    placement with two DISTINCT new-lightpath runs both touching oms_C_M
-    (the S7-10 docstring's "assumed OMS-disjoint" precondition is false)."""
+    """First confirm that place_demands' own path search produces a
+    placement with two DISTINCT new-lightpath runs both touching oms_C_M."""
     n, grid = _shared_oms_mesh_model()
     qot = make_adapter_evaluator(n, QoTResultStore())
     g = build_layered_graph(n, grid=grid)
@@ -224,12 +211,12 @@ def test_place_demands_finds_two_new_runs_sharing_an_oms():
 
 
 def test_actual_colocated_runs_include_each_others_channel():
-    """The fix: each co-located run's loading must include its sibling's
+    """Each co-located run's loading must include its sibling's
     channel on the shared OMS before either is QoT'd under ACTUAL. Asserts
     the GSNR place_demands actually delivers matches a reference computed
     with both channels present in the loading from the start, and that this
-    is not a vacuous check -- the pre-fix ("alone") value is measurably
-    higher (optimistic) than the reference."""
+    is not a vacuous check -- the value without the sibling ("alone") is measurably
+    higher (optimistic)."""
     n, grid = _shared_oms_mesh_model()
     store = QoTResultStore()
     qot = make_adapter_evaluator(n, store)
@@ -245,9 +232,7 @@ def test_actual_colocated_runs_include_each_others_channel():
     ref_mode = n.modes.list()[0].id
     from multilayer_optical_network.model.spectrum import build_spectrum_state
     spectrum = build_spectrum_state(n, grid)
-    # run_a's loading as place_demands built it BEFORE the sibling-channel fix
-    # (each run QoT'd against the committed spectrum snapshot alone -- what
-    # was optimistic under ACTUAL).
+    # run_a against the committed spectrum alone, without its sibling: optimistic.
     loading_alone = _build_loading(grid, spectrum, run_a.oms_sequence, run_a.lam,
                                    ref_mode, FillPolicy.ACTUAL)
     # The correct comb: run_a's own loading plus run_b's channel on the shared
@@ -259,8 +244,7 @@ def test_actual_colocated_runs_include_each_others_channel():
     _, gsnr_alone, _ = _best_feasible_mode(n, qot, run_a.oms_sequence, loading_alone)
     _, gsnr_correct, _ = _best_feasible_mode(n, qot, run_a.oms_sequence, loading_correct)
 
-    # The fix: place_demands now delivers the correct (sibling-inclusive) GSNR.
+    # place_demands delivers the correct (sibling-inclusive) GSNR.
     assert run_a.gsnr_db == pytest.approx(gsnr_correct, abs=1e-9)
-    # Not vacuous: the un-fixed ("alone") value is measurably optimistic --
-    # confirms this fixture actually exercises the bug the fix addresses.
+    # Not vacuous: the "alone" value is measurably optimistic.
     assert gsnr_alone > gsnr_correct + 0.01

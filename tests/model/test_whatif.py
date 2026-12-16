@@ -69,7 +69,7 @@ def test_failed_assets_isolated_on_branch(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Task 3: loading_from_model + margin_threshold_sweep
+# loading_from_model + margin_threshold_sweep
 # ---------------------------------------------------------------------------
 
 from multilayer_optical_network.model.whatif import (
@@ -113,7 +113,7 @@ def test_sweep_excludes_well_margined():
 
 
 # ---------------------------------------------------------------------------
-# Task 4: inject_failure + FailureReport
+# inject_failure + FailureReport
 # ---------------------------------------------------------------------------
 
 import math as _math
@@ -144,7 +144,7 @@ def test_inject_failure_records_failed_assets():
 
 
 # ---------------------------------------------------------------------------
-# Task 5: inject_degradation + DegradationReport
+# inject_degradation + DegradationReport
 # ---------------------------------------------------------------------------
 
 import pytest
@@ -183,14 +183,14 @@ def test_inject_degradation_unknown_asset_raises():
 
 
 # ---------------------------------------------------------------------------
-# Batch C4 — What-if composition (Stage 8)
+# What-ifs on top of each other
 # ---------------------------------------------------------------------------
 
 from multilayer_optical_network.gnpy_adapter.adapter import recompute_qot_under_loading
 
 
 def test_recompute_does_not_resurrect_failed_lightpath():
-    # S8-1: a recompute after inject_failure must NOT overwrite the -inf sentinel
+    # A recompute after inject_failure must NOT overwrite the -inf sentinel
     # with a feasible GSNR — the downed lightpath stays down.
     m = _live_model_one_lightpath()
     inject_failure(m, ("fiber_0_1_0",))  # a fiber on oms_0_1, which lp0 crosses
@@ -205,7 +205,7 @@ def test_recompute_does_not_resurrect_failed_lightpath():
 
 
 def test_failure_and_degradation_compose():
-    # S8-1 (composition): fail a lightpath, then degrade an amp on its path.
+    # Fail a lightpath, then degrade an amp on its path.
     # inject_degradation's internal recompute must leave the failed lightpath down.
     m = _live_model_one_lightpath()
     inject_failure(m, ("fiber_0_1_0",))
@@ -235,7 +235,7 @@ def _model_with_infeasible_second_lightpath():
 
 
 def test_no_crossing_without_feasible_baseline():
-    # S8-2: lp_hard has no prior QoT and is infeasible after recompute. It must
+    # lp_hard has no prior QoT and is infeasible after recompute. It must
     # NOT be reported as "crossed" (there was no feasible baseline to cross from).
     m = _model_with_infeasible_second_lightpath()
     m.set_qot_state("lp0", QoTState(gsnr_db=18.0, osnr_db=25.0, margin_db=10.9))
@@ -251,7 +251,7 @@ def test_no_crossing_without_feasible_baseline():
 
 
 def test_feasibility_predicate_is_unified():
-    # S8-4: feasible_before and feasible_after both mean "margin >= 0".
+    # feasible_before and feasible_after both mean "margin >= 0".
     m = _live_model_one_lightpath()
     report = inject_degradation(m, store=QoTResultStore(),
                                 asset_id="amp_0_1_0", nf_delta=1.0)
@@ -261,7 +261,7 @@ def test_feasibility_predicate_is_unified():
 
 
 def test_clear_failed_drops_stale_sentinel():
-    # S8-6: clearing the failed asset must drop the -inf sentinel so the QoT
+    # Clearing the failed asset must drop the -inf sentinel so the QoT
     # store and _failed_assets cannot disagree — capacity reads "unknown".
     m = _live_model_one_lightpath()
     inject_failure(m, ("fiber_0_1_0",))
@@ -274,7 +274,7 @@ def test_clear_failed_drops_stale_sentinel():
 
 
 def test_clear_failed_keeps_sentinel_while_another_asset_still_failed():
-    # S8-6: a lightpath still crossing a remaining failed asset stays sentinelled.
+    # A lightpath still crossing a remaining failed asset stays sentinelled.
     m = _live_model_one_lightpath()
     inject_failure(m, ("fiber_0_1_0", "amp_0_1_1"))  # both on oms_0_1
     m.clear_failed(("fiber_0_1_0",))                 # amp_0_1_1 still failed
@@ -324,18 +324,15 @@ def test_sensitivity_identical_branches_are_all_zero():
 
 
 # ---------------------------------------------------------------------------
-# Task 14: whatif_sensitivity per-element isolation (no downstream leak)
+# whatif_sensitivity per-element isolation (no downstream leak)
 # ---------------------------------------------------------------------------
 
 
 def _multispan_model(num_spans: int = 10, span_km: float = 80.0):
-    """A longer OMS than _one_edge_model's 2-span toy: Task 6's investigation
-    found the standard 2-span toy topology's NLI sensitivity to be near-zero,
-    but the leak this test targets is an ASE-ratio/logarithmic effect (an
-    element's own marginal dB delta depends on the noise arriving at it, not
-    on NLI cross-talk specifically), so it is visible even on a modest span
-    count -- 10 spans (800 km) mirrors the audit's own reproduction and gives
-    a comfortably measurable signal."""
+    """A longer OMS than _one_edge_model's 2-span toy. The leak this fixture is for is an
+    ASE-ratio/logarithmic effect (an element's own marginal dB delta depends on the noise
+    arriving at it), so it is visible on a modest span
+    count; 10 spans (800 km) give a comfortably measurable signal."""
     return model_from_abstract_graph({
         "nodes": [{"id": 0}, {"id": 1}],
         "edges": [{"src": 0, "dst": 1, "length_km": span_km * num_spans,
@@ -346,15 +343,11 @@ def _multispan_model(num_spans: int = 10, span_km: float = 80.0):
 
 
 def test_sensitivity_isolates_downstream_leak_on_multispan_path():
-    """Reproduces the audit's exact finding: perturbing the FIRST (most
-    upstream) amp's NF by +4 dB on a 10-span OMS must show a real, dominant
-    delta at that amp, but the naive (pre-fix) diff also leaked a smaller,
-    spurious delta onto every UNTOUCHED downstream amp (+0.29 dB / +0.19 dB /
-    ... measured pre-fix). The existing test above only ever perturbs the
-    LAST amp and checks an upstream neighbor, which is trivially isolated
-    (nothing upstream of the perturbation could leak) and would never have
-    caught this. This test perturbs the FIRST amp and checks DOWNSTREAM
-    untouched amps instead."""
+    """Perturbing the FIRST (most upstream) amp's NF by +4 dB on a 10-span OMS must show a
+    real, dominant delta at that amp and none at the UNTOUCHED downstream amps, where
+    simply subtracting the two runs gives a spurious +0.29 dB / +0.19 dB / ... (measured).
+    The test above perturbs the
+    LAST amp and checks an upstream neighbor, which nothing could leak onto."""
     model_a = _multispan_model(10)
     model_b = model_a.clone()
     model_b.apply_nf_delta("amp_0_1_0", 4.0)  # most upstream amp only
@@ -368,16 +361,14 @@ def test_sensitivity_isolates_downstream_leak_on_multispan_path():
     perturbed = next(r for r in res.rows if r.element_id == "amp_0_1_0")
     assert perturbed.gsnr_contribution_delta_db == pytest.approx(-1.538723, abs=1e-3)
 
-    # Downstream, untouched amps must now be isolated (~0), not leaking a
+    # Downstream, untouched amps must be isolated (~0), without a
     # fraction of the upstream perturbation.
     downstream_ids = ["amp_0_1_1", "amp_0_1_2", "amp_0_1_3", "amp_0_1_9"]
     for eid in downstream_ids:
         row = next(r for r in res.rows if r.element_id == eid)
         # Isolated deltas for untouched downstream elements are exactly 0.0 by
         # construction (identical physics replayed through the same code path
-        # produces bit-identical floats), not merely small -- a tight bound
-        # here (rather than the old 1e-6) is what would actually catch a
-        # future partial regression in the isolation swap.
+        # produces bit-identical floats), not merely small, hence the tight bound.
         assert row.gsnr_contribution_delta_db == 0.0, (
             f"{eid} leaked {row.gsnr_contribution_delta_db!r} dB from the "
             f"upstream perturbation instead of isolating to exactly 0"

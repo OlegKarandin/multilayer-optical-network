@@ -55,7 +55,7 @@ def test_downshift_below_demand_flags_ip_overload():
     v = next(v for v in report.violations if v.type == ViolationType.IP_LINK_OVERLOAD)
     assert v.asset_id == "ipAB"
     assert not v.transient          # overload persists at the committed endpoint
-    # Finding 3: IP_LINK_OVERLOAD's overflow-equivalent key is "offload_gbps",
+    # IP_LINK_OVERLOAD's overflow-equivalent key is "offload_gbps",
     # distinct from PROTECTION_OVERSUBSCRIBED's "overflow_gbps" (different
     # formula: offered-capacity here vs. working+reserved-capacity there).
     assert v.detail["offload_gbps"] == pytest.approx(100.0)   # 300 offered - 200 cap
@@ -230,14 +230,10 @@ def test_protection_oversubscribed_when_working_plus_reserved_exceeds_cap():
 
 
 def test_protection_oversubscribed_does_not_fire_with_zero_reservation():
-    # Finding 2: two services both WORKING over ipCD (450 total) exceed its 400
-    # cap; no service reserves ipCD as protection (reserved == 0 per
-    # reserved_per_direction's real semantics -- it only sums
-    # protection_path demand, and nothing here has a protection_path at all).
-    # Before the fix, `committed = working + 0 > cap` still fired
-    # PROTECTION_OVERSUBSCRIBED, double-reporting a plain capacity overload
-    # under the wrong violation type and implying a reservation that doesn't
-    # exist.
+    # Two services both WORKING over ipCD (450 total) exceed its 400
+    # cap; no service reserves ipCD as protection, so this is a plain capacity overload.
+    # PROTECTION_OVERSUBSCRIBED on top would report it twice and imply a reservation that
+    # doesn't exist.
     m = _ip_over_optical(demand=300.0)               # svc on ipAB (working), cap 400
     # C-D, not A-B: reusing the A-B node pair for a second OMS makes the
     # forward/reverse OMS resolution ambiguous once validate_plan's recompute
@@ -271,15 +267,12 @@ def test_protection_oversubscribed_does_not_fire_with_zero_reservation():
 
 
 def test_final_state_spectrum_clash_does_not_mistag_persistent_mode_infeasible():
-    # Finding 1: state 0 downshifts lpAB into a mode requiring 100 dB GSNR --
+    # State 0 downshifts lpAB into a mode requiring 100 dB GSNR --
     # physically unreachable on an 80 km single span -- so MODE_INFEASIBLE is
-    # genuine and nothing in the plan ever un-does it (it persists to the final
-    # state too). State 1 ALSO provisions a second lightpath onto lpAB's exact
-    # (oms, slot), so the final state's spectrum clash short-circuits its
-    # QoT/mode checks entirely. Before the fix, final_keys held only
-    # SPECTRUM_CLASH entries, so state 0's MODE_INFEASIBLE read "not in
-    # final_keys" and was wrongly tagged transient -- even though the final
-    # state's mode check was never actually run, let alone confirmed clear.
+    # genuine and nothing in the plan ever un-does it. State 1 ALSO provisions a second
+    # lightpath onto lpAB's exact (oms, slot), so the final state's spectrum clash
+    # short-circuits its QoT/mode checks entirely. Not finding MODE_INFEASIBLE there
+    # proves nothing, so state 0's finding must not be tagged transient.
     modes = ModeRegistry([
         TransceiverMode(id="400G", bitrate_gbps=400.0, required_gsnr_db=10.0,
                         symbol_rate_baud=87.5e9, channel_spacing_hz=100e9),
@@ -361,12 +354,8 @@ def test_standing_baseline_still_reports_new_findings():
 
 def test_standing_baseline_reports_a_finding_the_plan_made_WORSE():
     """A plan that makes an ALREADY-PRESENT finding worse at the same type and
-    the same asset must still be a violation. On the coarse key it was not:
-    the key matched, so the worsened finding was suppressed into
-    `pre_existing` and the report came back ok, even though the plan is what
-    made it worse. Confirmed directly against the pre-fix key: this exact
-    fixture returned ok=True with the 300 G-offload finding sitting in
-    `pre_existing`.
+    the same asset must still be a violation; matching on type and asset alone would
+    move it into `pre_existing` and return ok.
 
     ipAB is already congested standing -- 500 G offered on a 400 G
     lightpath, 100 G of offload. The plan downshifts that lightpath to 200 G,
@@ -400,16 +389,14 @@ def test_standing_baseline_reports_a_finding_the_plan_made_WORSE():
 
 
 def test_standing_baseline_reports_dropped_traffic_the_plan_made_WORSE():
-    """The same widening, on DROPPED_TRAFFIC -- the finding type the eval
-    harness's restoration replay actually gates on.
+    """The same for DROPPED_TRAFFIC.
 
     `svc` is ALREADY dropped standing, because lpAB is dark: reason
     "link_down", a repairable state (relight the lightpath and the service
     comes back). The plan tears lpAB down, so the same service is still
-    dropped at the same asset id but now for reason "link_removed" -- the
+    dropped at the same asset id but for reason "link_removed" -- the
     asset it was waiting on is gone. Same (type, asset_id), strictly worse
-    detail. On the coarse key this came back ok=True with the "link_removed"
-    finding in `pre_existing`; on the widened key it is a violation.
+    detail: a violation.
     """
     m = _ip_over_optical(demand=300.0)
     inject_failure(m, ("omsAB",))
@@ -432,11 +419,7 @@ def test_standing_baseline_reports_dropped_traffic_the_plan_made_WORSE():
 
 
 def test_standing_baseline_still_suppresses_an_UNCHANGED_finding():
-    """The other half of the widened key: a finding whose detail is
-    unchanged is still suppressed, exactly as before. Widening the key only
-    ever makes suppression LESS aggressive, and this is what pins that -- the
-    Task-1 behaviour must not have been quietly traded away for the fix
-    above.
+    """The other half: a finding that the plan leaves as it was is suppressed.
 
     The plan's op is a no-op re-set of lpAB's own current mode, so the dark
     protection leg's PROTECTION_NOT_VIABLE / MODE_INFEASIBLE findings come
@@ -457,12 +440,9 @@ def test_unknown_baseline_is_rejected():
 
 
 def test_recompute_failure_does_not_escape_validate_plan(monkeypatch):
-    # Regression: recompute_if_possible must swallow an adapter/GNPy exception
-    # rather than let it propagate out of validate_plan. Before the fix, this
-    # blew up with the adapter's raw exception instead of returning a report --
-    # and even where an outer try/except caught it (server.py's tool boundary),
-    # it was mistagged as INVALID_PLAN ("the plan is malformed"), which isn't
-    # what happened: the plan was fine, the QoT recompute itself failed.
+    # recompute_if_possible must swallow an adapter/GNPy exception rather than let it
+    # propagate out of validate_plan. Nor may it read as INVALID_PLAN ("the plan is
+    # malformed"): the plan is fine, the QoT recompute itself failed.
     import multilayer_optical_network.model.validate as validate_mod
 
     def _boom(**kwargs):

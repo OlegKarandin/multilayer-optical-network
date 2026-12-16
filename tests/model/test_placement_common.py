@@ -1,6 +1,5 @@
-"""placement_common: the three helpers previously duplicated (or, for
-_forbidden_assets/_lever, defined-but-only-imported-elsewhere) across
-allocation.py, route_service.py, and restoration.py."""
+"""placement_common: the three helpers shared by allocation.py, route_service.py, and
+restoration.py."""
 
 import pytest
 
@@ -65,14 +64,11 @@ def test_status_solution_partial_no_solution():
 
 
 def test_status_empty_input_ordering_matches_each_original_caller():
-    # allocation._status(n_placed=0, n_unplaced=0) used to return SOLUTION
-    # (0 unplaced out of 0 demands is vacuously "fully satisfied") -- the
-    # shared helper must reproduce that when fully_satisfied=True even though
-    # has_any=False.
+    # Zero unplaced out of zero demands (allocation with no demands) is vacuously "fully
+    # satisfied", so it is SOLUTION even though has_any=False.
     assert _status(has_any=False, fully_satisfied=True) == SolverStatus.SOLUTION
-    # route_service._status([]) / restoration's inline check used to return
-    # NO_SOLUTION for zero candidates -- any() over an empty list is False,
-    # so fully_satisfied is False too, and this must stay NO_SOLUTION.
+    # Zero candidates (route_service, restoration): any() over an empty list is False, so
+    # fully_satisfied is False too, and this is NO_SOLUTION.
     assert _status(has_any=False, fully_satisfied=False) == SolverStatus.NO_SOLUTION
 
 

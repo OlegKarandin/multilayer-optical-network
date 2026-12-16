@@ -1,4 +1,4 @@
-"""A lightpath is two signals, one each way (decided 2026-12-15): it occupies its
+"""A lightpath is two signals, one each way: it occupies its
 wavelength on the return line too, and each direction carries the full data rate."""
 import pytest
 

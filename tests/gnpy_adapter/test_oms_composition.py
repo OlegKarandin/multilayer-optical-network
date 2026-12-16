@@ -1,13 +1,11 @@
 """Per-OMS increment extraction: difference accumulated 1/gsnr_lin at OMS boundaries
 INSIDE one propagation.
 
-This is the route the 2026-08-20 investigation identified as correct, and it exists
-specifically to avoid the false start recorded in that document: deriving an OMS's
-noise by calling harvest_qot on a single-OMS path runs it as a COMPLETE standalone
-lightpath (transmitter, add ROADM, span chain, terminal drop ROADM -- the S4-4 rule at
-adapter.py:303-309), so summing k of them counts the endpoint chain k times (-1.23 dB
-at 2 hops, -1.64 dB at 3). Correcting with add_drop_osnr recovers ~0.1 dB. Difference
-inside a propagation; never fit a constant."""
+Deriving an OMS's noise by calling harvest_qot on a single-OMS path would be wrong: that
+runs it as a COMPLETE standalone lightpath (transmitter, add ROADM, span chain, terminal
+drop ROADM), so summing k of them counts the endpoint chain k times (-1.23 dB at 2 hops,
+-1.64 dB at 3). Correcting with add_drop_osnr recovers ~0.1 dB. Difference inside a
+propagation; never fit a constant."""
 import math
 
 import pytest
@@ -132,7 +130,7 @@ def test_oms_fingerprint_splits_on_asymmetric_degradation():
 def test_endpoint_term_is_analytic_not_fitted():
     """The endpoint term is db2lin(-(add_drop_osnr + lin2db(2))) per TERMINAL ROADM
     plus db2lin(-tx_osnr), renormalised from gnpy's 12.5 GHz reference to the symbol
-    rate (x7.0 at 87.5 GBaud -- the factor the earlier curve fit was absorbing). Assert
+    rate (x7.0 at 87.5 GBaud). Assert
     it against the closed form, and against the gap between a propagation's last
     pre-penalty snapshot and its returned GSNR."""
     model, seq = _multi_oms_model()

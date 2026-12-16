@@ -137,7 +137,7 @@ def test_uncalibrated_oms_forces_an_exact_propagation():
 
 
 def test_path_longer_than_the_calibrated_range_forces_exact():
-    """MAX_COMPOSED_HOPS is a measured bound (Task A4), not an extrapolation. A
+    """MAX_COMPOSED_HOPS is a measured bound, not an extrapolation. A
     longer path falls through rather than trusting the trend past where it was
     measured."""
     n = new_model()
@@ -147,25 +147,19 @@ def test_path_longer_than_the_calibrated_range_forces_exact():
 
 
 def test_backward_composition_walks_the_reverse_oms_chain():
-    """CLAUDE.md's per-direction contract, and the S4-2/S4-3 rule the adapter
-    already enforces for propagation: a backward composition must sum the
+    """CLAUDE.md's per-direction contract, which the adapter keeps for
+    propagation too: a backward composition must sum the
     REVERSE OMS chain, never the forward chain summed in reverse. Assert that
     an asymmetric NF bump on one direction changes exactly one direction's
     composed GSNR."""
     model, seq = _multi_oms_model()
-    # add_bidir_span builds physically SYMMETRIC pairs (same NF/gain both ways),
-    # so every forward OMS's fingerprint starts IDENTICAL to its own reverse
-    # pair's -- IncrementCache would alias forward and reverse entries onto the
-    # SAME cache slot for oms2/oms3 (unaffected by the bump below), and merely
-    # re-harvesting forward would then overwrite those SHARED slots with a
-    # position-in-chain-dependent value that differs by a few thousandths of a
-    # dB from the original capture (composition's own measured, ~1.3%-per-hop
-    # optimism -- see composition.py's module docstring) -- noise unrelated to
-    # what this test checks. A tiny uniform pre-desync (every FORWARD OMS only)
-    # makes every forward fingerprint permanently distinct from its reverse
-    # pair's, so the two directions' cache entries never alias and the ONLY
-    # thing that can move bwd_after is composition actually reading the wrong
-    # (forward) chain for a backward query.
+    # add_bidir_span builds physically SYMMETRIC pairs (same NF/gain both ways), so a
+    # forward OMS and its reverse have the same fingerprint and share one IncrementCache
+    # entry. Harvesting forward again would overwrite the shared entries of oms2/oms3 with
+    # values that differ by a few thousandths of a dB (an OMS adds ~1.3% more noise later
+    # in a path) -- noise unrelated to this test. A tiny change to every FORWARD OMS keeps
+    # the two directions' entries apart, so the ONLY thing that can move bwd_after is
+    # composition reading the wrong (forward) chain for a backward query.
     for oms_id in seq:
         _bump_nf(model, oms_id, 0.05)
     qot = make_adapter_evaluator(model, QoTResultStore(), harvest_cache=HarvestCache(),
@@ -219,7 +213,7 @@ def test_leg_without_a_paired_reverse_oms_falls_through_to_exact():
 
 
 def test_composed_selection_is_genuinely_feasible():
-    """The safety theorem, empirically. For every mode selected from a composed
+    """Why selecting from an estimate is safe. For every mode selected from a composed
     GSNR, an exact propagation must confirm actual_gsnr >= required_gsnr_db with
     NO margin:
         composed >= required + design_margin

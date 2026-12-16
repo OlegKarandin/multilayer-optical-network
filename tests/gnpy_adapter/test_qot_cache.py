@@ -86,8 +86,8 @@ def test_fingerprint_misses_on_each_gsnr_input(monkeypatch):
     dense = {**_base(m, store, cache), "loading": loading2}
     compute_qot(**dense); n += 1; assert calls["n"] == n   # extra interferer -> miss
 
-    # ...and re-issuing the very first (now stale) key still hits (no recompute)
-    # is NOT asserted here: the point is completeness, not that old keys survive.
+    # Whether the very first key still hits is not asserted: the point is that the key is
+    # complete, not that old entries survive.
 
 
 def test_degradation_invalidates_only_the_touched_path(monkeypatch):

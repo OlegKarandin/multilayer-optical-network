@@ -1,10 +1,9 @@
-"""Step C1 (S4-5): the probe channel is selected by center frequency, not by the
-first mode_id match.
+"""The probe channel is selected by center frequency, not by the first mode_id match.
 
-In any WDM load with several same-mode channels, the old code evaluated *every*
-same-mode lightpath at the first matching channel's frequency, so all same-mode
-lightpaths returned identical QoT. compute_qot / recompute_qot_under_loading
-must probe each lightpath at its own center_freq_hz.
+In a WDM load with several same-mode channels, matching on the mode alone would evaluate
+*every* same-mode lightpath at the first matching channel's frequency, so all would
+return identical QoT. compute_qot / recompute_qot_under_loading must probe each lightpath
+at its own center_freq_hz.
 """
 from multilayer_optical_network.model.assets import Direction, Lightpath, TransceiverMode
 from multilayer_optical_network.model.modes import ModeRegistry

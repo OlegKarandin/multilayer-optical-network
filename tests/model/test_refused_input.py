@@ -1,5 +1,6 @@
-"""Input that used to be taken as something else: a typo read as "nothing to avoid" or
-"nothing to do", a lightpath without a route, a physically impossible change."""
+"""Input that must be refused instead of being taken as something else: a typo read as
+"nothing to avoid" or "nothing to do", a lightpath without a route, a physically
+impossible change."""
 import pytest
 
 from multilayer_optical_network.gnpy_adapter import adapter

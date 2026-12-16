@@ -33,7 +33,7 @@ def _provision_one():
 
 
 def test_live_commit_seeds_qot_so_link_is_not_dark():
-    """The §2 regression: after a confirmed live commit, the freshly-provisioned
+    """After a confirmed live commit, the freshly-provisioned
     lightpath must have recorded QoT and its IP link must report derived (>0)
     capacity — not read dark via the LookupError path."""
     store = SnapshotStore(_base())
@@ -42,7 +42,7 @@ def test_live_commit_seeds_qot_so_link_is_not_dark():
                          dry_run=False, confirm=True)
     assert result.status == "committed"
     live = store.current()
-    # Before the fix, both of these raise LookupError (no QoT seeded on commit).
+    # Both raise LookupError if the commit does not seed QoT.
     st = live.get_qot_state("lpX")
     assert st.margin_db >= 0                      # 400G over one 80km span is feasible
     assert live.ip_link_capacity_gbps("ipX") > 0  # capacity derived, link is lit
@@ -57,7 +57,7 @@ def test_committed_qot_matches_independent_recompute():
     plan = _provision_one()
 
     # Independent oracle: apply the same op to a clone of the pre-commit state and
-    # recompute directly. Same computation the live commit should now perform.
+    # recompute directly. Same computation the live commit should perform.
     oracle = SnapshotStore(_base()).current().clone()
     for op in plan.ops:
         apply_op(oracle, op)
@@ -73,7 +73,7 @@ def test_committed_qot_matches_independent_recompute():
 
 
 def test_dry_run_diff_includes_qot_delta():
-    """§5 regression: dry_run must run the same post-op recompute the live path
+    """dry_run must run the same post-op recompute the live path
     does (on its own throwaway clone), so the returned diff carries the QoT
     delta a real commit would actually produce -- not just the structural
     (lightpaths/ip_links) change."""
@@ -99,7 +99,7 @@ def test_dry_run_diff_includes_qot_delta():
     assert store.current()._lightpaths["lpX"].mode_id == "400G"
 
     # Independent oracle: apply the same op to a fresh clone and recompute
-    # directly -- the computation the fix makes dry_run perform internally.
+    # directly -- the computation dry_run should perform internally.
     oracle = store.current().clone()
     apply_op(oracle, SetModulationFormat(lightpath_id="lpX", mode_id="200G"))
     recompute_if_possible(oracle, QoTResultStore())
@@ -107,17 +107,15 @@ def test_dry_run_diff_includes_qot_delta():
     assert oracle_gsnr != baseline.gsnr_db   # sanity: the op really moves GSNR
 
     # lpX's recorded QoT shifted ("modified") -- exactly the delta a real
-    # commit would report, and what dry_run was silently dropping before the
-    # fix (before, it would show up ONLY in "lightpaths", never "qot_state").
+    # commit would report.
     qot_delta = result.diff["qot_state"]
     assert "lpX" in qot_delta["modified"]
     assert "lpX" in result.diff["lightpaths"]["modified"]
 
 
 def test_recompute_seam_can_be_disabled():
-    """The recompute is an injectable seam: a no-op recompute reproduces the
-    pre-fix behavior (link dark), proving the seam is honored and lets QoT-free
-    tests opt out of driving GNPy."""
+    """The recompute is an injectable seam: with a no-op recompute the link stays dark,
+    so a QoT-free test can opt out of driving GNPy."""
     store = SnapshotStore(_base())
     results = QoTResultStore()
     result = commit_plan(store, _provision_one(), store_results=results,

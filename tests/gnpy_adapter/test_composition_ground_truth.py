@@ -1,14 +1,10 @@
-"""Ground-truth regression: the measured composition-error bound
-(``COMPOSITION_ERROR_BOUND_DB``, ``MAX_COMPOSED_HOPS``) stays honest against a real
-GNPy propagation on ``german_17``, pinned to the same methodology
-``scripts/measure_composition_error.py`` used to set the constants (Task A4) --
-see ``gnpy_adapter/composition.py``'s comment above the constants for the full
-measured table.
+"""The measured composition-error bound (``COMPOSITION_ERROR_BOUND_DB``,
+``MAX_COMPOSED_HOPS``) checked against real GNPy propagations on ``german_17``, with the
+method of ``scripts/measure_composition_error.py``; the full measured table is above the
+constants in ``gnpy_adapter/composition.py``.
 
-Opt-in / slow: real GNPy on the packaged 17-node topology, gated behind
-``OPTICAL_NET_RUN_GNPY_E2E`` per the established pattern (`tests/model/
-test_scenario.py:318`) since the corpus below (spanning 1..MAX_COMPOSED_HOPS)
-runs real propagations for every sampled path."""
+Slow, so it runs only with ``OPTICAL_NET_RUN_GNPY_E2E`` set: the corpus below (spanning
+1..MAX_COMPOSED_HOPS) needs real propagations for every sampled path."""
 import json
 import os
 import random
@@ -115,7 +111,7 @@ def _signed_errors(model, oms_sequence, direction, mode, loading,
     not os.environ.get("OPTICAL_NET_RUN_GNPY_E2E"),
     reason="slow real-GNPy build; set OPTICAL_NET_RUN_GNPY_E2E=1 to run")
 def test_composition_error_stays_within_the_declared_bound():
-    """Ground truth against a pinned GNPy (2.14.0, per CLAUDE.md's Requirements): the
+    """Ground truth against a pinned GNPy (2.14.0): the
     signed error (composed - actual; positive = optimistic) over a corpus of paths
     spanning 1..MAX_COMPOSED_HOPS on german_17 must stay inside
     COMPOSITION_ERROR_BOUND_DB. This is the test that keeps the bound honest as
