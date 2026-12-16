@@ -22,11 +22,11 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
   refused; a failed `inject_degradation` changes nothing; `protection_pending` has a test.
 - Known and not fixed: a network built by hand without a wavelength grid accepts a frequency between two channels
   (loaded networks have the grid).
+- The server runs on 0.3.0 (pushed 2026-12-16). The storm client stays on v0.2.3, pinned to server commit `4a53150`.
 - The local folder still has the old name: close everything in it, then run `rename-simulator-folder.ps1` one level up.
 
 ## Next
-1. The server moves to 0.3.0 (branch `simulator-0.3.0` there); the storm client stays on v0.2.3 with the present server.
-2. Not scheduled: keeping the routing graph between calls (9% of a repeated call, measured 2026-08-23; a stale graph
+Not scheduled: keeping the routing graph between calls (9% of a repeated call, measured 2026-08-23; a stale graph
    would give wrong answers); naming which neighbouring channel caused a margin loss.
 
 ## Waiting for the user
