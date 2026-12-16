@@ -14,7 +14,6 @@ from multilayer_optical_network.model.allocation import (
     SpectrumAssignment, solve_allocation, solve_allocation_model, solve_rsa,
 )
 from multilayer_optical_network.model.assets import Lightpath, OMS, RiskGroup, SRLG
-from multilayer_optical_network.model.ip_assets import IPLink
 from multilayer_optical_network.model.multilayer_graph import NewLightpathRun
 from multilayer_optical_network.model.restoration import compute_restoration
 from multilayer_optical_network.model.route_service import (
@@ -508,11 +507,3 @@ def test_real_solver_choosing_a_used_wavelength_is_caught(monkeypatch):
     with pytest.raises(SelfCheckError) as err:
         solve_rsa(m, ConstQot(), [{"id": "d", "src": "A", "dst": "B"}])
     assert {r.rule for r in err.value.broken} == {Rule.WAVELENGTH_CLASH}
-
-
-def test_two_ip_links_on_one_lightpath_are_judged_one_by_one():
-    """Supported by the model: each link reports the full rate of the lightpath."""
-    m = loads(("A", "B", 100.0, "working"))
-    m.add_ip_link(IPLink("ip-2", "router_A", "router_B", "lp-ab"))
-    serve(m, "t", "A", "B", gbps=100.0, working=("ip-2",))
-    assert over(m) == []

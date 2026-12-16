@@ -473,6 +473,15 @@ class Run:
     def do_apply(self, spec):
         apply_op(self.m, self.op(spec))
 
+    def ok_ip_link(self, i, a, z, lp):
+        m = self.m
+        if lp not in m._lightpaths or lp in {x.lightpath_id for x in m._ip_links.values()}:
+            return False
+        return None
+
+    def do_ip_link(self, i, a, z, lp):
+        self.m.add_ip_link(IPLink(i, a, z, lp))
+
     def do_remove_ip_link(self, i):
         self.m.remove_ip_link(i)
 
@@ -881,6 +890,14 @@ def draw(rng, run):
         return ("route", pick(m._services), rng.choice(["plain", "protected", "restore"]),
                 constraints(), rng.randrange(4))
 
+    def ip_link():
+        i = pick(m._lightpaths)
+        if i not in m._lightpaths:
+            return ("ip_link", "X", "router_A", "router_B", i)
+        lines = m._lightpaths[i].oms_sequence
+        return ("ip_link", f"I2{i}", f"router_{m._oms[lines[0]].src_node_id}",
+                f"router_{m._oms[lines[-1]].dst_node_id}", i)
+
     kinds = [
         (10, lambda: ("apply", light())), (8, lambda: ("apply", spec())), (6, service),
         (5, lambda: ("commit", plan(),
@@ -893,7 +910,7 @@ def draw(rng, run):
         (3, degrade),
         (3, lambda: ("recompute",)), (2, lambda: ("snapshot",)),
         (2, lambda: ("restore", rng.randrange(len(run.sids))) if run.sids else ("snapshot",)),
-        (1, lambda: ("remove_ip_link", pick(m._ip_links))),
+        (1, lambda: ("remove_ip_link", pick(m._ip_links))), (2, ip_link),
         (1, lambda: ("group", rng.choice(["srlg", "rg"]), f"G{rng.randrange(6)}",
                      tuple(asset() for _ in range(rng.randint(1, 3)))))]
     return rng.choices([k for _, k in kinds], [w for w, _ in kinds])[0]()

@@ -473,33 +473,8 @@ def test_assignment_uses_a_dominated_low_slot():
 
 
 # ---------------------------------------------------------------------------
-# O2: hoist the offered-load map + min-over-bound-links residual
+# O2: hoist the offered-load map
 # ---------------------------------------------------------------------------
-
-def _multi_link_lightpath_model() -> NetworkModel:
-    """One lightpath (lp-AB) bound to TWO IP links (ip-AB loaded 60G, ip-AB2
-    loaded 20G), both reading the 100G mode. residual_gbps per link:
-    ip-AB -> 40, ip-AB2 -> 80. `max` reports 80 (the healthy link); `min`
-    reports 40 (the bottleneck link a groom is actually limited by)."""
-    n = _one_lightpath_model()               # lp-AB, ip-AB (R1->R2)
-    n.add_router(_R("R3", "A"))
-    n.add_router(_R("R4", "B"))
-    n.add_ip_link(_I("ip-AB2", "R3", "R4", "lp-AB"))  # 2nd link on same lightpath
-    n.add_service(Service("s1", "R1", "R2", 60.0, working_path=("ip-AB",)))
-    n.add_service(Service("s2", "R3", "R4", 20.0, working_path=("ip-AB2",)))
-    return n
-
-
-def test_residual_is_min_over_bound_ip_links_not_max():
-    """A lightpath serving two IP links, one more loaded than the other, reports
-    the BOTTLENECK residual (min), not the healthiest link's headroom (max) —
-    max would overstate capacity the groom can't actually use."""
-    n = _multi_link_lightpath_model()
-    g = build_layered_graph(n)
-    assert {u: d["residual_gbps"] for u, _, d in lpe_edges(g)} == {
-        (ACCESS, "A"): 40.0,                             # min(40, 80)
-        (ACCESS, "B"): 100.0}                            # nothing travels this way
-
 
 def _two_ip_bound_lightpaths_model() -> NetworkModel:
     """Two lightpaths, each bound to its own IP link, so both exercise the

@@ -39,6 +39,7 @@ class Rule(str, Enum):
     OFF_GRID = "off_grid"
     IP_LINK_WITHOUT_LIGHTPATH = "ip_link_without_lightpath"
     IP_LINK_SITES = "ip_link_sites"
+    SHARED_LIGHTPATH = "shared_lightpath"
     SERVICE_PATH = "service_path"
     UP_DESPITE_FAILURE = "up_despite_failure"
     DOWN_WITHOUT_FAILURE = "down_without_failure"

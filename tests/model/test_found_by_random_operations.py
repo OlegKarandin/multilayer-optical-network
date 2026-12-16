@@ -295,6 +295,7 @@ def test_taking_one_lightpath_out_of_a_clash_of_three_is_fine(fixed_gsnr):
 def test_the_packer_does_not_reuse_a_link_name_a_service_still_holds():
     m = network("AB", "BC")
     light(m, "ab", "oms_A_B")
+    m.remove_ip_link("ip-ab")
     m.add_ip_link(IPLink("ipl-cand-new-0", "router_A", "router_B", "lp-ab"))
     serve(m, "old", "A", "B", working=("ipl-cand-new-0",))
     m.remove_lightpath("lp-ab")
@@ -317,3 +318,25 @@ def test_a_protected_pair_that_carries_only_part_is_a_partial_answer():
         answer = route_service(m, ConstQot(), "s", protected=True)
         assert len(answer.pairs) == 1 and answer.pairs[0].disjoint
         assert answer.status is status
+
+
+# ---------------------------------------------------------------- one IP link per lightpath
+
+def test_a_second_ip_link_on_a_lightpath_is_refused():
+    """Each link would get the lightpath's full rate: 200 Gbps over a 100G lightpath."""
+    m = network("AB")
+    light(m, "ab", "oms_A_B")
+    before = m.clone()
+    with pytest.raises(ValueError, match="already carries IP link 'ip-ab'"):
+        m.add_ip_link(IPLink("second", "router_A", "router_B", "lp-ab"))
+    assert _unchanged(before, m)
+    m.remove_ip_link("ip-ab")
+    m.add_ip_link(IPLink("second", "router_A", "router_B", "lp-ab"))     # free again
+
+
+def test_the_self_check_sees_two_ip_links_on_a_lightpath():
+    m = network("AB")
+    light(m, "ab", "oms_A_B")
+    m._ip_links["second"] = IPLink("second", "router_A", "router_B", "lp-ab")
+    assert [(r.rule, r.asset_id) for r in self_check.broken_rules(m)] == [
+        (self_check.Rule.SHARED_LIGHTPATH, "lp-ab")]

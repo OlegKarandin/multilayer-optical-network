@@ -117,42 +117,27 @@ def _lightpath_forbidden(model: NetworkModel, lp, forbidden_assets: FrozenSet[st
 
 def _residual_gbps(model: NetworkModel, lp, load: Dict[Tuple[str, str], float],
                    from_site: str) -> float:
-    """Derived capacity of the lightpath's bound IP link(s) minus the load already
-    leaving *from_site*, one of its two ends: each direction has the full rate.
+    """Derived capacity of the lightpath's IP link minus the load already leaving
+    *from_site*, one of its two ends: each direction has the full rate.
     A lightpath with no IP link bound yields its full mode rate (margin-gated).
 
     `load` is the committed load per direction of each IP link, built ONCE by the caller and
     passed in — rebuilding it per lightpath is O(L·S) (S5-8/S7-8).
 
-    Over multiple bound IP links we take the **min** residual (the bottleneck),
-    not the max. A groom onto this lightpath rides one of its bound IP links, and
-    at graph-build time we don't know which, so the honest headroom is the tightest
-    link's: `max` would report the healthiest link and overstate capacity a
-    saturated sibling link can't actually provide (a confident wrong number).
-
     A lightpath with no recorded QoT yet (e.g. freshly lit by the live
     provision_lightpath tool, which does not seed or recompute) reads as zero
-    residual, not a crash -- consistent with the no-IP-link branch below and
-    with ip_routing._link_status's "unknown" (not up, not down) treatment."""
-    ip_ids = model.ip_links_for_lightpath(lp.id)
-    if not ip_ids:
-        # no IP link bound: capacity is mode rate iff margin >= 0
-        try:
-            state = model.get_qot_state(lp.id)
-        except LookupError:
-            return 0.0
-        return model.modes.get(lp.mode_id).bitrate_gbps if state.mode_feasible else 0.0
-    residual = float("inf")
-    for ip_id in ip_ids:
-        try:
-            cap = model.ip_link_capacity_gbps(ip_id)   # 0.0 when margin<0
-        except LookupError:
-            cap = 0.0   # no QoT recorded yet -- treat as no residual capacity
+    residual, not a crash -- consistent with ip_routing._link_status's "unknown"
+    (not up, not down) treatment."""
+    state = model._qot_state.get(lp.id)
+    if state is None or not state.mode_feasible:
+        return 0.0
+    rate = model.modes.get(lp.mode_id).bitrate_gbps
+    for ip_id in model.ip_links_for_lightpath(lp.id):        # one at most
         link = model.get_ip_link(ip_id)
         router = next(r for r in (link.a_router, link.z_router)
                       if model.get_router(r).site == from_site)
-        residual = min(residual, cap - load[ip_id, router])
-    return residual
+        return rate - load[ip_id, router]
+    return rate
 
 
 @dataclass(frozen=True)

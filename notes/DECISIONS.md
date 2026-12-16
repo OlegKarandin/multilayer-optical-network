@@ -4,6 +4,9 @@ _One or two lines each, newest first within a section. Source = where the decisi
 design rules are in `CLAUDE.md` and are not repeated here. "Project memory" = Claude's local notes._
 
 ## Decisions in force
+- 2026-12-16 — A lightpath carries at most one IP link; a second one is refused. Why: each link got the full data
+  rate, and with one router per site two links describe nothing that one does not. Two client ports with fixed
+  rates would be the realistic extension if a study ever has several routers at a site. Source: user.
 - 2026-12-16 — Write the test that compares the adapter with GNPy run directly (postponed on 2026-08-04). Why: the
   random-operation hunt checks the bookkeeping, not the GNPy numbers. Source: user.
 - 2026-12-15 — Failing a site by its name (`B`) means failing its ROADM (`roadm_B`), and failing an unknown name is

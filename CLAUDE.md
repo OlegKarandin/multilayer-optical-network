@@ -102,7 +102,8 @@ consumer (the server, the app's offline tools) imports should come from there.
 The layers are coupled. Model them as independent and every cross-layer answer
 is a plausible wrong number. Three couplings must stay explicit:
 
-1. **IP link = lightpath**, both directions of lookup. Provisioning a
+1. **IP link = lightpath**, both directions of lookup; a second link on a lightpath is
+   refused, as it would double the rate. Provisioning a
    lightpath brings its IP link up; tearing it down brings it down.
 2. **Capacity = f(mode)**, gated by margin ≥ 0 (above). Each direction of an IP link has
    the full rate, so load, reservations and spare capacity are counted per direction.

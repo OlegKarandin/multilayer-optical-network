@@ -90,7 +90,7 @@ questions.
 ## Lightpath
 **What it is:** an optical connection between two sites, at one frequency and mode, over one or more OMSs.
 It is two signals, one each way, so it occupies its frequency on the return lines too. Each IP link rides
-exactly one.
+exactly one, and a lightpath carries at most one IP link.
 **Example:** `lp-cand-d0001-0` crosses `oms_0_1` and `oms_1_7` at 191.5 THz, which is then also taken on
 `oms_7_1` and `oms_1_0`. The network has 23 lightpaths.
 **Where:** `model/assets.py`; `two_way_lines` in `model/optical_network.py`.

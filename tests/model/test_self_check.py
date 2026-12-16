@@ -16,7 +16,7 @@ from multilayer_optical_network.model import self_check
 from multilayer_optical_network.model.assets import (
     Amplifier, Fiber, FiberType, Lightpath, OMS, RiskGroup, ROADM, SRLG, Transceiver,
 )
-from multilayer_optical_network.model.ip_assets import IPLink, Router, Service
+from multilayer_optical_network.model.ip_assets import Router, Service
 from multilayer_optical_network.model.modes import default_modes
 from multilayer_optical_network.model.network import NetworkModel
 from multilayer_optical_network.model.optical_network import OpticalNetworkModel
@@ -79,6 +79,7 @@ def test_ip_link_on_a_lightpath_that_does_not_exist():
 
 def test_ip_link_between_other_sites_than_its_lightpath():
     m = two_hops()
+    del m._ip_links["ip-bc"]
     m._ip_links["ip-ab"] = replace(m._ip_links["ip-ab"], lightpath_id="lp-bc")
     assert rules(broken_rules(m)) == [(Rule.IP_LINK_SITES, "ip-ab")]
 
@@ -156,7 +157,7 @@ CHANGES = {
     "mark_failed": lambda m: m.mark_failed(("roadm_A",)),
     "clear_failed": lambda m: m.clear_failed(),
     "add_router": lambda m: m.add_router(Router("r", "A")),
-    "add_ip_link": lambda m: m.add_ip_link(IPLink("ip", "router_A", "router_B", "lp-ab")),
+    "add_ip_link": lambda m: m.add_ip_link(m._ip_links.pop("ip-ab")),
     "remove_ip_link": lambda m: m.remove_ip_link("ip-ab"),
     "add_service": lambda m: m.add_service(Service("t", "router_A", "router_B", 1.0)),
     "set_service_working_path":

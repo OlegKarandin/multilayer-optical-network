@@ -24,6 +24,12 @@ def ip_rules(model: "NetworkModel") -> Iterator[BrokenRule]:
 
 
 def _ip_links(model: "NetworkModel") -> Iterator[BrokenRule]:
+    riding: Dict[str, List[str]] = {}
+    for link in model._ip_links.values():
+        riding.setdefault(link.lightpath_id, []).append(link.id)
+    for lp_id, links in riding.items():
+        if len(links) > 1:
+            yield BrokenRule(Rule.SHARED_LIGHTPATH, lp_id, {"ip_links": tuple(links)})
     for link in model._ip_links.values():
         lp = model._lightpaths.get(link.lightpath_id)
         if lp is None:

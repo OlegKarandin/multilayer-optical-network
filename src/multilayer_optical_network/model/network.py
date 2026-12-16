@@ -68,8 +68,8 @@ class NetworkModel(OpticalNetworkModel):
         return super()._can_fail(name) or name in self._ip_links
 
     def add_ip_link(self, link: IPLink) -> None:
-        """Bind an IP link to its lightpath. Its two routers must sit at the lightpath's
-        two end sites, in either order. A service may still name a removed link of the same
+        """Bind an IP link to its lightpath, which carries no other. Its two routers must sit
+        at the lightpath's two end sites, in either order. A service may still name a removed link of the same
         id; the new one must then fit that service's path, or the path would count as
         whole again without connecting anything."""
         from .ip_routing import may_connect
@@ -82,6 +82,10 @@ class NetworkModel(OpticalNetworkModel):
             raise ValueError(f"IP link {link.id!r}: unknown z_router {link.z_router!r}")
         if link.id in self._ip_links:
             raise ValueError(f"IP link {link.id!r} already exists")
+        # Each link has the lightpath's full rate, so two would double it.
+        for other in self.ip_links_for_lightpath(link.lightpath_id):
+            raise ValueError(f"IP link {link.id!r}: lightpath {link.lightpath_id!r} "
+                             f"already carries IP link {other!r}")
         sites = {self._routers[link.a_router].site, self._routers[link.z_router].site}
         lines = self._lightpaths[link.lightpath_id].oms_sequence
         ends = (self._oms[lines[0]].src_node_id, self._oms[lines[-1]].dst_node_id) if lines else ()
