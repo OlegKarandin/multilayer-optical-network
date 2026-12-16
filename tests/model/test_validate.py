@@ -11,7 +11,7 @@ from multilayer_optical_network.model.plan import (
     Plan, ProvisionLightpath, RerouteService, SetModulationFormat, TeardownLightpath,
 )
 from multilayer_optical_network.model.validate import (
-    validate_plan, ViolationType, _freeze,
+    validate_plan, ViolationType,
     _mode_infeasible_findings, _protection_viability_findings,
     _disjointness_findings, _protection_oversubscription_findings,
 )
@@ -360,9 +360,7 @@ def test_standing_baseline_still_reports_new_findings():
 
 
 def test_standing_baseline_reports_a_finding_the_plan_made_WORSE():
-    """The standing key is (type, asset_id, detail), not (type, asset_id).
-
-    A plan that makes an ALREADY-PRESENT finding worse at the same type and
+    """A plan that makes an ALREADY-PRESENT finding worse at the same type and
     the same asset must still be a violation. On the coarse key it was not:
     the key matched, so the worsened finding was suppressed into
     `pre_existing` and the report came back ok, even though the plan is what
@@ -451,21 +449,6 @@ def test_standing_baseline_still_suppresses_an_UNCHANGED_finding():
     assert {v.type for v in report.pre_existing} == {
         ViolationType.PROTECTION_NOT_VIABLE, ViolationType.MODE_INFEASIBLE,
     }
-
-
-def test_freeze_makes_detail_dicts_hashable_and_order_independent():
-    """`_freeze` is what lets a `detail` dict be part of a set key at all.
-    Two dicts with the same content in a different insertion order, and with
-    nested lists/dicts, must freeze to the SAME hashable key -- or an
-    unchanged finding would look changed and suppression would break."""
-    a = _freeze({"reason": "link_down", "on_link": "ipAB",
-                 "modes": ["200G", "400G"], "nested": {"x": 1, "y": 2}})
-    b = _freeze({"nested": {"y": 2, "x": 1}, "on_link": "ipAB",
-                 "modes": ["200G", "400G"], "reason": "link_down"})
-    assert a == b
-    assert {a, b} == {a}                      # hashable, and one key not two
-    assert _freeze({"demand_gbps": 100.0}) != _freeze({"demand_gbps": 300.0})
-    assert _freeze({"modes": ["a", "b"]}) != _freeze({"modes": ["b", "a"]})
 
 
 def test_unknown_baseline_is_rejected():

@@ -98,6 +98,9 @@ def dump_state(model: "NetworkModel", *, fingerprint: str, meta: dict) -> dict:
          "protection_path": list(s.protection_path)}
         for s in model.list_services()
     ]
+    removed = {ip_id for s in model.list_services()
+               for ip_id in (*s.working_path, *s.protection_path)
+               if model.get_ip_link_lightpath_id(ip_id) is None}
     return {
         "format_version": FORMAT_VERSION,
         "meta": {**meta, "topology_fingerprint": fingerprint,
@@ -105,6 +108,9 @@ def dump_state(model: "NetworkModel", *, fingerprint: str, meta: dict) -> dict:
         "lightpaths": lightpaths,
         "ip_links": ip_links,
         "services": services,
+        # Links that are gone although a service still names them. Listed, so that loading
+        # can tell them from a typo.
+        "removed_ip_links": sorted(removed),
         "failed_assets": sorted(model.failed_assets()),
     }
 
@@ -171,7 +177,8 @@ def load_state(model: "NetworkModel", data: dict) -> None:
                 id=rec["id"], src_router=rec["src_router"],
                 dst_router=rec["dst_router"], demand_gbps=rec["demand_gbps"],
                 working_path=tuple(rec["working_path"]),
-                protection_path=tuple(rec.get("protection_path", ()))))
+                protection_path=tuple(rec.get("protection_path", ()))),
+                removed_links=data.get("removed_ip_links", ()))
         except (ValueError, KeyError) as exc:
             raise StateFileError(f"service {rec.get('id')!r}: {exc}") from exc
 

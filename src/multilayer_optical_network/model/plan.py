@@ -60,7 +60,7 @@ class PlanError(ValueError):
 
 def apply_op(model: NetworkModel, op: PlanOp) -> None:
     """Apply a single op to model in place. Raises PlanError on a bad reference or
-    a duplicate provision. The duplicate-id guard lives here (not in the validator)
+    a duplicate provision, and then leaves the model as it was. The duplicate-id guard lives here (not in the validator)
     so the live single-op mutation tools reject a duplicate identically."""
     if isinstance(op, ProvisionLightpath):
         if op.lightpath.id in model._lightpaths:
@@ -69,6 +69,7 @@ def apply_op(model: NetworkModel, op: PlanOp) -> None:
         if op.ip_link is not None and op.ip_link.id in model._ip_links:
             raise PlanError(
                 f"provision: ip_link {op.ip_link.id!r} already exists")
+        quality = dict(model._qot_state)
         try:
             model.add_lightpath(op.lightpath)
         except (ValueError, KeyError) as exc:
@@ -79,6 +80,9 @@ def apply_op(model: NetworkModel, op: PlanOp) -> None:
             try:
                 model.add_ip_link(replace(op.ip_link, lightpath_id=op.lightpath.id))
             except ValueError as exc:
+                # Undo the lightpath, and what lighting it did to its neighbours.
+                model.remove_lightpath(op.lightpath.id)
+                model._qot_state.update(quality)
                 raise PlanError(f"provision: {exc}") from exc
     elif isinstance(op, TeardownLightpath):
         if op.lightpath_id not in model._lightpaths:

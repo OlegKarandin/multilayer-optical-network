@@ -1,7 +1,7 @@
 from __future__ import annotations
 from dataclasses import replace
 from itertools import chain
-from typing import TYPE_CHECKING, Dict, Iterator, Optional, Self, Tuple
+from typing import TYPE_CHECKING, Collection, Dict, Iterator, Optional, Self, Tuple
 from . import self_check, self_check_ip
 from .ip_assets import Router, IPLink, Service
 from .modes import ModeRegistry
@@ -69,7 +69,10 @@ class NetworkModel(OpticalNetworkModel):
 
     def add_ip_link(self, link: IPLink) -> None:
         """Bind an IP link to its lightpath. Its two routers must sit at the lightpath's
-        two end sites, in either order."""
+        two end sites, in either order. A service may still name a removed link of the same
+        id; the new one must then fit that service's path, or the path would count as
+        whole again without connecting anything."""
+        from .ip_routing import may_connect
         self._check_mutable()
         if link.lightpath_id not in self._lightpaths:
             raise ValueError(f"unknown lightpath {link.lightpath_id!r}")
@@ -87,6 +90,14 @@ class NetworkModel(OpticalNetworkModel):
                 f"IP link {link.id!r}: its routers are at {sorted(sites)}, but lightpath "
                 f"{link.lightpath_id!r} connects {' and '.join(map(repr, ends))}")
         self._ip_links[link.id] = link
+        for svc in self._services.values():
+            for path in (svc.working_path, svc.protection_path):
+                if link.id in path and not may_connect(self, svc, path):
+                    del self._ip_links[link.id]
+                    raise ValueError(
+                        f"IP link {link.id!r}: service {svc.id!r} still names a removed "
+                        f"link of this id, and between {sorted(sites)} the new one would "
+                        f"not fit its path {path}; use another id")
         if self_check.ENABLED:
             self._self_check("add_ip_link")
 
@@ -117,8 +128,11 @@ class NetworkModel(OpticalNetworkModel):
     def remove_ip_link(self, link_id: str) -> None:
         """Remove an IP link. A service still referencing it keeps the now-dangling
         id in its working/protection path; simulate_ip_routing reports that service
-        dropped (reason 'link_removed') rather than raising. Idempotent."""
+        dropped (reason 'link_removed') rather than raising. A failure of the link itself
+        goes with it. Idempotent."""
         self._check_mutable()
+        if link_id in self._failed_assets and link_id in self._ip_links:
+            self.clear_failed((link_id,))
         self._ip_links.pop(link_id, None)
         if self_check.ENABLED:
             self._self_check("remove_ip_link")
@@ -140,33 +154,35 @@ class NetworkModel(OpticalNetworkModel):
         if lp_id not in self._lightpaths:
             return
         for link_id in self.ip_links_for_lightpath(lp_id):
-            self._ip_links.pop(link_id, None)
+            self.remove_ip_link(link_id)
         super().remove_lightpath(lp_id)
 
     # ---------------------------------------------------------------- services
 
-    def add_service(self, s: Service) -> None:
-        from .ip_routing import is_contiguous_path
+    def add_service(self, s: Service, *, removed_links: Collection[str] = ()) -> None:
+        """*removed_links*: names the paths may hold although no such IP link exists. Only
+        for loading a saved network, where a service can outlive a link on its path."""
+        from .ip_routing import may_connect
         self._check_mutable()
         if s.id in self._services:
             raise ValueError(f"service {s.id!r} already exists")
         for ip in s.working_path:
-            if ip not in self._ip_links:
+            if ip not in self._ip_links and ip not in removed_links:
                 raise ValueError(f"Service {s.id!r}: unknown IP link {ip!r} in working_path")
         for ip in s.protection_path:
-            if ip not in self._ip_links:
+            if ip not in self._ip_links and ip not in removed_links:
                 raise ValueError(f"Service {s.id!r}: unknown IP link {ip!r} in protection_path")
         # S1-8 (creation-time counterpart): the setters already forbid a
         # non-contiguous path on every later mutation; without this check a
         # service could be *created* with one and never be re-validated.
         # Empty paths are legal (a demand not yet routed) and skip the check,
         # matching set_service_working_path/protection_path's own contract.
-        if s.working_path and not is_contiguous_path(self, s.src_router, s.dst_router, s.working_path):
+        if s.working_path and not may_connect(self, s, s.working_path):
             raise ValueError(
                 f"Service {s.id!r}: working_path does not connect "
                 f"{s.src_router!r}->{s.dst_router!r}"
             )
-        if s.protection_path and not is_contiguous_path(self, s.src_router, s.dst_router, s.protection_path):
+        if s.protection_path and not may_connect(self, s, s.protection_path):
             raise ValueError(
                 f"Service {s.id!r}: protection_path does not connect "
                 f"{s.src_router!r}->{s.dst_router!r}"

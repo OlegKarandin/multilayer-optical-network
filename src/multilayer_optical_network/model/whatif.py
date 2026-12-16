@@ -233,19 +233,25 @@ def inject_degradation(
     """Perturb impairment on a branch, recompute, report threshold crossings.
 
     asset_id must be a known amplifier (for nf_delta) or fiber (for loss_delta).
-    Raises KeyError on an unknown asset. Margin moves as a consequence — never set.
+    Raises KeyError on an unknown asset, changing nothing. Margin moves as a consequence —
+    never set.
     """
     if not nf_delta and not loss_delta:
         raise ValueError("inject_degradation needs a non-zero nf_delta or loss_delta")
+
+    if nf_delta:
+        model.get_amplifier(asset_id)   # KeyError if not an amp
+    if loss_delta:
+        model.get_fiber(asset_id)       # KeyError if not a fiber
 
     before = {lp.id: model.get_qot_state(lp.id).margin_db
               for lp in model.list_lightpaths()
               if _has_qot(model, lp.id)}
 
     if nf_delta:
-        model.apply_nf_delta(asset_id, nf_delta)   # KeyError if not an amp
+        model.apply_nf_delta(asset_id, nf_delta)
     if loss_delta:
-        model.apply_loss_delta(asset_id, loss_delta)  # KeyError if not a fiber
+        model.apply_loss_delta(asset_id, loss_delta)
 
     # Only what the mutators above invalidated is re-propagated (their span-scoped
     # invalidation); every other stored QoT is unchanged by this asset. Safe under

@@ -152,6 +152,13 @@ after every step, not only at the end.
 **Example:** `lp-cand-d0000-0` got `oms_0_1` at 191.4 THz, the first slot of the grid.
 **Where:** `solve_rsa` in `model/allocation.py`.
 
+## Random-operation hunt
+**What it is:** a program that applies random operations (light, tear down, fail, repair, commit, solve) to a
+small random network and, after every step, compares the network with answers worked out separately. It cuts
+a failing sequence down to the few steps that matter.
+**Example:** light a lightpath, fail it, ask for a new route: every option cost "infinity".
+**Where:** `tests/random_operations.py`; a short version runs with the tests.
+
 ## Self-check
 **What it is:** the model testing its own consistency: it works its rules out again from the raw records and
 stops at the first broken one. On in the tests, off in normal use.
@@ -180,7 +187,8 @@ group is the run-time counterpart.
 
 ## Standing baseline
 **What it is:** a validation option that lists problems already present before the plan separately, so they
-do not fail it. A problem the plan makes worse still counts.
-**Example:** a link 100 Gbps over capacity before the plan is set aside; if the plan makes it 300 Gbps
-over, the plan fails.
+do not fail it. A problem the plan makes worse still counts; one it makes smaller does not.
+**Example:** a link 100 Gbps over capacity before the plan is set aside, also if the plan brings it to
+50 Gbps; if the plan makes it 300 Gbps over, the plan fails. A lightpath that is already down may get a
+little noisier, but not lose a lower mode that would still have worked.
 **Where:** `validate_plan(baseline="standing")` in `model/validate.py`.

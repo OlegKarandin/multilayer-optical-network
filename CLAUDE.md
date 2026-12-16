@@ -201,6 +201,8 @@ couplings directly. Any change touching modes, lightpaths or grooming needs one.
   others have, a new solver gets `@checked(...)`. Its rules read raw records and never call the code
   they check. `OPTICAL_NET_SELF_CHECK=0` turns it off for the suite; a test that builds an impossible
   network on purpose is marked `no_self_check(reason=...)`.
+- **Random operations:** `tests/random_operations.py` hunts for faults with random sequences and
+  checks them independently; a short run is in the suite. A new mutator or solver gets a step there.
 - **Solver tests** assert *a* feasible result where one is known to exist and
   `no_solution` where none does, never optimality.
 - **Lint:** `ruff==0.15.15`, pinned in both `pyproject.toml` and CI. Unpinned,

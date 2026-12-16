@@ -86,14 +86,39 @@ _Finding = Tuple[ViolationType, Optional[str], dict]
 _RETUNE_CANDIDATE_LIMIT = 8          # cap free-slot lists so detail stays compact
 
 
-def _freeze(value):
-    """Recursively convert a JSON-like value into a hashable, order-
-    independent form so it can be used as (part of) a set/dict key."""
-    if isinstance(value, dict):
-        return tuple(sorted((k, _freeze(v)) for k, v in value.items()))
-    if isinstance(value, (list, tuple)):
-        return tuple(_freeze(v) for v in value)
-    return value
+# How bad a dropped service's reason is: relighting a lightpath brings back a link that is
+# down, not one that is gone.
+_DROP_RANK = {"link_down": 0, "link_removed": 1, "unrouted": 1}
+
+
+def _no_worse(kind: ViolationType, new: dict, old: dict) -> bool:
+    """Whether finding *new* is the damage of *old* or less of it, both being of *kind* and
+    on the same asset. Anything in doubt counts as worse."""
+    def within(key: str) -> bool:
+        return set(new[key]) <= set(old[key])
+
+    if kind is ViolationType.MODE_INFEASIBLE:
+        # Down either way: a little more noise changes nothing, losing a lower mode that
+        # would have worked, or asking for more signal quality, does.
+        return (new["required_gsnr_db"] <= old["required_gsnr_db"]
+                and set(old["feasible_downshift_modes"]) <= set(new["feasible_downshift_modes"]))
+    if kind is ViolationType.SPECTRUM_CLASH:
+        return new["slot"] == old["slot"] and within("lightpaths")
+    if kind is ViolationType.IP_LINK_OVERLOAD:
+        return (new["from_router"] == old["from_router"]
+                and new["offload_gbps"] <= old["offload_gbps"])
+    if kind is ViolationType.DROPPED_TRAFFIC:
+        return (new["demand_gbps"] <= old["demand_gbps"]
+                and _DROP_RANK[new["reason"]] <= _DROP_RANK[old["reason"]])
+    if kind is ViolationType.DISJOINTNESS_COLLAPSE:
+        return within("shared_assets") and within("shared_groups")
+    if kind is ViolationType.PROTECTION_NOT_VIABLE:
+        return (new["protection_capacity_gbps"] >= old["protection_capacity_gbps"]
+                and len(new["dead_links"]) <= len(old["dead_links"]))
+    if kind is ViolationType.PROTECTION_OVERSUBSCRIBED:
+        return (new["from_router"] == old["from_router"]
+                and new["overflow_gbps"] <= old["overflow_gbps"])
+    return new == old
 
 
 def _mode_infeasible_detail(model: NetworkModel, lp) -> Optional[dict]:
@@ -386,10 +411,10 @@ def validate_plan(
     predates it. That holds for transient findings too: a repair of several steps
     starts from the damage, so the damage is still there after the first step.
 
-    A standing finding is matched on (type, asset_id, detail), all three: a
-    plan that makes an already-present finding worse at the SAME type and
-    asset (partly-dropped traffic going fully dropped) changes the detail,
-    so it stays a violation rather than being suppressed as pre-existing.
+    "Worse" is judged per type (see `_no_worse`): an overload that shrinks is
+    still the old one, an overload that grows is the plan's. A wavelength clash
+    normally hides every other check of that state; an old clash does not, or
+    the plan would pass unexamined.
     """
     if baseline not in _BASELINES:
         raise ValueError(f"baseline must be one of {_BASELINES}, got {baseline!r}")
@@ -406,7 +431,17 @@ def validate_plan(
     })
     _CHECKED_CLASH_ONLY = frozenset({ViolationType.SPECTRUM_CLASH})
 
-    def state_findings(m: NetworkModel) -> Tuple[List[_Finding], frozenset]:
+    standing: List[_Finding] = []          # filled below, for baseline="standing"
+
+    def predates(t: ViolationType, asset: Optional[str], detail: dict) -> bool:
+        places = {asset}
+        if t is ViolationType.SPECTRUM_CLASH:
+            places.add(work.paired_reverse_oms(asset))   # may be named on either line
+        return any(t is old_t and old_asset in places and _no_worse(t, detail, old)
+                   for old_t, old_asset, old in standing)
+
+    def state_findings(m: NetworkModel, *, untouched: bool = False,
+                       ) -> Tuple[List[_Finding], frozenset]:
         # Spectrum first: a clashed state has two carriers on one frequency, so
         # QoT is undefined (you cannot light both). Report the clash + its
         # retune/reroute discriminator and skip the QoT-dependent checks rather
@@ -417,10 +452,10 @@ def validate_plan(
         # actually evaluated so the caller can tell "confirmed clear" apart from
         # "undetermined."
         clashes = _spectrum_clash_findings(m)
-        if clashes:
+        if not untouched and not all(predates(*clash) for clash in clashes):
             return clashes, _CHECKED_CLASH_ONLY
         recompute_if_possible(m, store)
-        findings = (_mode_infeasible_findings(m)
+        findings = (clashes + _mode_infeasible_findings(m)
                     + _ip_findings(m, dropped_tolerance_gbps))
         return findings, _CHECKED_ALL
 
@@ -429,34 +464,11 @@ def validate_plan(
                 + _protection_viability_findings(m)
                 + _protection_oversubscription_findings(m))
 
-    # baseline="standing": audit the UNTOUCHED clone (before any op is
-    # applied) and remember which (type, asset_id, detail) keys it already
-    # reports. Any non-transient violation matching one of these keys after
-    # the plan is replayed predates the plan and is moved to `pre_existing`
-    # below -- the plan is judged only on what it makes worse. Must run
-    # here, before `work` is mutated by the per-op loop.
-    #
-    # The key includes the frozen DETAIL, not just (type, asset_id): a plan
-    # that makes an already-present finding WORSE at the same type and asset
-    # must not be suppressed as pre-existing. On (type, asset_id) alone it
-    # was, since the coarse key cannot see magnitude or kind -- an IP link
-    # already 100 G over capacity going 300 G over because the plan
-    # downshifted its lightpath, or a service already dropped "link_down"
-    # (relightable) going "link_removed" because the plan tore that
-    # lightpath down. Both came back ok=True before this widening; see
-    # tests/model/test_validate.py's two `..._made_WORSE` tests.
-    #
-    # Widening the key only ever makes suppression LESS aggressive: any key
-    # that matched before still has to match its detail too, so nothing that
-    # was reported before newly disappears into `pre_existing`.
-    standing_pre_state: List[_Finding] = []
-    standing_endpoint: List[_Finding] = []
-    standing_keys: set = set()
+    # baseline="standing": audit the UNTOUCHED clone, before the per-op loop mutates
+    # `work`. What the plan leaves as it was, or makes better, is moved to `pre_existing`.
     if baseline == "standing":
-        standing_pre_state, _ = state_findings(work)
-        standing_endpoint = endpoint_findings(work)
-        standing_keys = {(t, a, _freeze(d))
-                         for (t, a, d) in standing_pre_state + standing_endpoint}
+        standing_pre_state, _ = state_findings(work, untouched=True)
+        standing = standing_pre_state + endpoint_findings(work)
 
     if not plan.ops:
         # Validate the standing state (e.g. a fresh disjointness / protection audit).
@@ -465,8 +477,7 @@ def validate_plan(
             # standing audit above (same untouched `work`) -- reuse it rather
             # than recomputing, and everything found predates "the plan"
             # (there are no ops), so it is all pre_existing, not violations.
-            findings = standing_pre_state + standing_endpoint
-            pre_existing = [Violation(t, 0, a, False, d) for (t, a, d) in findings]
+            pre_existing = [Violation(t, 0, a, False, d) for (t, a, d) in standing]
             return ValidationReport(violations=(), num_states=1,
                                     pre_existing=tuple(pre_existing))
         state, _checked = state_findings(work)
@@ -520,7 +531,7 @@ def validate_plan(
         kept: List[Violation] = []
         pre_existing: List[Violation] = []
         for v in violations:
-            if (v.type, v.asset_id, _freeze(v.detail)) in standing_keys:
+            if predates(v.type, v.asset_id, v.detail):
                 pre_existing.append(v)
             else:
                 kept.append(v)

@@ -6,7 +6,7 @@ from typing import Dict, List, Optional, Tuple
 
 from .network import NetworkModel
 from .spectrum import SpectrumGrid
-from .ip_routing import simulate_ip_routing
+from .ip_routing import _active_path, simulate_ip_routing
 from .whatif import margin_threshold_sweep
 from .plan import apply_op, ProvisionLightpath, RerouteService
 from .assets import Direction, Lightpath
@@ -42,16 +42,11 @@ def _oms_seq_length_km(model: NetworkModel, oms_sequence) -> float:
     return total
 
 
-def _active_working_lightpaths(model, svc):
-    """The lightpath ids under a service's working IP path (its declared
-    intent). A dangling ip-link id (removed lightpath/link, a documented
-    valid state) contributes nothing rather than raising."""
-    out = []
-    for ip_id in svc.working_path:
-        lp_id = model.get_ip_link_lightpath_id(ip_id)
-        if lp_id is not None:
-            out.append(lp_id)
-    return out
+def _ridden_lightpaths(model, svc):
+    """The lightpath ids under the IP path a service rides now: its working path, its
+    protection path after a failover, none when it is dropped."""
+    path, _which = _active_path(model, svc)
+    return [model.get_ip_link_lightpath_id(ip_id) for ip_id in path or ()]
 
 
 def evaluate_objective(model: NetworkModel, weights: Optional[Dict[str, float]] = None,
@@ -79,30 +74,28 @@ def evaluate_objective(model: NetworkModel, weights: Optional[Dict[str, float]] 
     # dropped_demand and overflow_gbps cover disjoint traffic -> no double count.
     dropped_traffic = dropped_demand + ipr.overflow_gbps
 
+    ridden = {svc.id: _ridden_lightpaths(model, svc) for svc in model.list_services()}
     added_latency = 0.0
-    for svc in model.list_services():
-        if svc.id in dropped_ids:
-            continue
-        for lp_id in _active_working_lightpaths(model, svc):
+    for lightpaths in ridden.values():
+        for lp_id in lightpaths:
             added_latency += _PROP_MS_PER_KM * _oms_seq_length_km(
                 model, model.get_lightpath(lp_id).oms_sequence)
 
     total_margin = 0.0
     for lp in model.list_lightpaths():
         try:
-            total_margin += model.get_qot_state(lp.id).margin_db
+            margin = model.get_qot_state(lp.id).margin_db
         except LookupError:
             continue
+        # A failed lightpath has no signal, marked by a margin of -inf. Summed, it would
+        # make every option cost the same, infinity, just when restoration compares them.
+        if margin != float("-inf"):
+            total_margin += margin
 
     at_risk_lps = {row.lightpath_id
                    for row in margin_threshold_sweep(model, at_risk_threshold_db)}
-    # Skip services already dropped: they are down, not "at risk", and a dropped
-    # service's working_path may reference a removed IP link (a valid model state
-    # per remove_ip_link) whose lightpath lookup would otherwise KeyError here.
-    services_at_risk = sum(
-        1 for svc in model.list_services()
-        if svc.id not in dropped_ids
-        and set(_active_working_lightpaths(model, svc)) & at_risk_lps)
+    # A dropped service rides nothing: it is down, not "at risk".
+    services_at_risk = sum(1 for lps in ridden.values() if at_risk_lps.intersection(lps))
 
     scalar = (w.get("spectrum_used", 1.0) * spectrum_used
               + w.get("transponders", 1.0) * tp
@@ -189,8 +182,11 @@ def _mint_unique(work, registry_attr: str, template: str) -> str:
     that is free. Prevents two independent id-minting producers -- a scorer
     and a real committer, or a real committer colliding with its own prior
     commits on a re-run -- from silently overwriting or crashing on the same
-    asset id."""
-    registry = getattr(work, registry_attr)
+    asset id. A name that a service's path still holds is not free either."""
+    registry = set(getattr(work, registry_attr))
+    if registry_attr == "_ip_links":
+        registry.update(ip_id for svc in work.list_services()
+                        for ip_id in (*svc.working_path, *svc.protection_path))
     if template not in registry:
         return template
     n = 2

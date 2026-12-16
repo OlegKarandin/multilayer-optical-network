@@ -36,14 +36,15 @@ class SnapshotStore:
         self._snapshots[sid] = model
         self._created_at[sid] = time.monotonic()
         while self._max is not None and len(self._snapshots) > self._max:
-            if not self._evict_oldest_protecting_current():
+            if not self._evict_oldest(keep=sid):
                 break
 
-    def _evict_oldest_protecting_current(self) -> bool:
-        """Pop the oldest snapshot that is NOT `_current_id`. Returns False if
-        every remaining entry is the protected current id (nothing to evict)."""
+    def _evict_oldest(self, keep: str) -> bool:
+        """Pop the oldest snapshot that is neither `_current_id` nor *keep*, the one just
+        stored: its id is about to be handed out. Returns False if there is none, so a
+        store of one holds two while both are in use."""
         for sid in self._snapshots:               # OrderedDict: insertion order
-            if sid != self._current_id:
+            if sid not in (self._current_id, keep):
                 self._snapshots.pop(sid)
                 self._created_at.pop(sid, None)
                 return True

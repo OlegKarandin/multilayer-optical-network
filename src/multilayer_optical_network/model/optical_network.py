@@ -301,7 +301,8 @@ class OpticalNetworkModel:
         """Tear a lightpath down at the OPTICAL layer: drop it, drop its recorded
         QoT, and invalidate the QoT of every survivor sharing one of its OMS.
         Removing (not sentinelling) frees the lightpath's spectrum slot and stops
-        it loading its fibers, which is what make-before-break requires.
+        it loading its fibers, which is what make-before-break requires. A failure of the
+        lightpath itself goes with it: one lit later under the same id is a new one.
         Idempotent: a second call on an already-gone id is a no-op, not a
         KeyError.
 
@@ -315,6 +316,7 @@ class OpticalNetworkModel:
         oms_sequence = lp.oms_sequence
         self._lightpaths.pop(lp_id, None)
         self._qot_state.pop(lp_id, None)
+        self._failed_assets.discard(lp_id)
         # Dropping a channel changes NLI for every surviving channel that was
         # co-propagating with it on a shared OMS -- mirrors add_lightpath's
         # invalidation (see its comment). A lightpath on a physically disjoint

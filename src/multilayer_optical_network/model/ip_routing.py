@@ -359,6 +359,17 @@ def is_contiguous_path(
     return cur == dst_router
 
 
+def may_connect(model: NetworkModel, svc, path: Tuple[str, ...]) -> bool:
+    """Whether *path* connects the service's two routers, or still can once the links
+    removed from it are back: no existing link may be in the wrong place."""
+    if all(ip_id in model._ip_links for ip_id in path):
+        return is_contiguous_path(model, svc.src_router, svc.dst_router, path)
+    ahead = _walk(model, svc.src_router, path)
+    behind = _walk(model, svc.dst_router, path[::-1])
+    return (path[len(ahead)] not in model._ip_links
+            and path[-1 - len(behind)] not in model._ip_links)
+
+
 def affected_services(model: NetworkModel, asset_id: str) -> Tuple[str, ...]:
     """Reverse lookup: services whose working OR protection path touches
     asset_id, where asset_id may be an IP link, lightpath, OMS, or

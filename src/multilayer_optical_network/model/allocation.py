@@ -630,8 +630,10 @@ def solve_allocation_model(
     """As `solve_allocation`, but also returns the fully-loaded `work` clone the
     packer built — lightpaths lit, IP links bound, services carrying load. `work`
     is provisioned through the canonical `apply_op(ProvisionLightpath)` path (via
-    `objective.apply_candidate`), so it is byte-for-byte the state a real commit of
-    the same placements would produce; ground truth (`model`) is untouched. This is
+    `objective.apply_candidate`), so it lights and routes what a real commit of the same
+    placements would; ground truth (`model`) is untouched. Its signal quality is not that
+    of the final load: new lightpaths have the value they were accepted at, older ones the
+    value they came with. Recompute in full (not `only_missing`) before using it. This is
     the materialization the operating-network builder (`model/scenario.py`)
     consumes instead of re-provisioning from the result."""
     return _pack(model, qot, demands, spare_inventory, weights, fill_policy)
@@ -673,8 +675,8 @@ def _pack(    model: NetworkModel, qot: QotEvaluator, demands: Sequence[dict],
     # collected across every demand's accepted placement -- see AllocationResult
     # .violations' docstring.
     verify_violations: List[Violation] = []
-    # Every (lp_id, QoTState) seeded across the WHOLE run (all demands, both
-    # legs). Task 4's cross-lightpath QoT invalidation (any lightpath sharing
+    # The recorded quality of every lightpath there before, then every
+    # (lp_id, QoTState) seeded across the WHOLE run (all demands, both legs). Task 4's cross-lightpath QoT invalidation (any lightpath sharing
     # an OMS with a newly-provisioned one has its QoT wiped) can fire on a
     # LATER provisioning call and wipe an EARLIER call's just-seeded QoT --
     # within one apply_candidate/provision_new_runs call (multiple new runs in
@@ -695,7 +697,8 @@ def _pack(    model: NetworkModel, qot: QotEvaluator, demands: Sequence[dict],
     # made. Accumulating into the same running list and re-applying it in
     # full each time is safe and idempotent (every entry's state is already
     # the known-correct value). The loop-end pass is a harmless safety net.
-    all_seeded: List[Tuple[str, QoTState]] = []
+    all_seeded: List[Tuple[str, QoTState]] = list(
+        _objective._snapshot_lightpath_qot(work).items())
 
     for d in ordered:
         did, src, dst = d["id"], d["src"], d["dst"]

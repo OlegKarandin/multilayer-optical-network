@@ -139,11 +139,10 @@ def _protected_menu(model, qot, svc, g, src, dst, *, basis, level, best_effort, 
         pairs.append(RoutePair(_c(p.working), _c(p.protection), p.disjoint,
                                p.shared_assets, p.shared_groups, _vec(sr)))
     pairs.sort(key=lambda pr: pr.cost_vector["scalar"])
-    if not pairs:
-        status = SolverStatus.NO_SOLUTION
-    elif pairs[0].disjoint:
-        status = SolverStatus.SOLUTION
-    else:
-        status = SolverStatus.PARTIAL
+    # As for single candidates: a pair that shares something, or a path that carries only
+    # part of the demand, is a partial answer.
+    status = _status(bool(pairs), any(
+        p.disjoint and p.working.shortfall_gbps == p.protection.shortfall_gbps == 0.0
+        for p in pairs))
     return RouteServiceResult(status, svc.id, svc.demand_gbps, True,
                               pairs=tuple(pairs), exhaustive=found.exhaustive)
