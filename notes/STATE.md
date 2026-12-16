@@ -18,17 +18,18 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
 
 ## Now
 - Local `master`, not pushed: the notes, fixes for the 13 reviewed bugs, repaired tests, the self-check mode
-  (the model tests its own consistency and stops at the first broken rule), and fixes for the eight problems
-  found while writing it. Version is still 0.2.3.
-- Branch `two-way-lightpaths`, not merged: a lightpath now occupies its wavelength in both directions, and
-  each direction of an IP link has the full data rate. `german_17` is rebuilt: the same 88 demands on 23
-  lightpaths instead of 28, and the 3 wavelength clashes it had are gone (measured).
+  (the model tests its own consistency), fixes for the eight problems it found, and two-way lightpaths.
+  Version is still 0.2.3.
+- Branch `random-operations`, not merged: a hunt with random sequences of operations
+  (`tests/random_operations.py`) and fixes for the 12 faults it led to, each with a test in
+  `tests/model/test_found_by_random_operations.py`. With the fixes, 22,000 more steps found nothing (measured).
+- Known and not fixed, waits for question 2: two IP links on one lightpath each get its full data rate.
 - The server uses v0.2.3, without any of this. The local folder still has the old name: close everything open
   in it, then run `rename-simulator-folder.ps1` in the parent folder.
 
 ## Next
-1. Merge `two-way-lightpaths`.
-2. More bug hunts, each from a different angle, starting with random sequences of operations.
+1. Merge `random-operations`.
+2. Next bug hunt from another angle: the GNPy adapter against GNPy run directly (question 4).
 3. Push, let GitHub test the installed package, release 0.3.0.
 4. The server stays on v0.2.3 for now: moving means rebuilding the client's saved networks.
    To move, the server needs:
@@ -39,17 +40,19 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
      functions stood in for, the other 95 tests pass (measured).
 
 ## Waiting for the user
-1. Merge `two-way-lightpaths` into local `master`? Recommended.
-2. Push and release 0.3.0 after the steps above? It needs a temporary bypass of the branch protection.
-3. Write the postponed test comparing our GNPy adapter with GNPy run directly? Recommended; slow, opt-in.
-4. Give `german_17` shared-risk groups (SRLGs)? It has none. Cost: inventing or sourcing them; the rebuild
+1. Merge `random-operations` into local `master`? Recommended.
+2. Refuse a second IP link on the same lightpath? Recommended; the alternative is that the links share its rate.
+3. Push and release 0.3.0 after the steps above? It needs a temporary bypass of the branch protection.
+4. Write the postponed test comparing our GNPy adapter with GNPy run directly? Recommended; slow, opt-in.
+5. Give `german_17` shared-risk groups (SRLGs)? It has none. Cost: inventing or sourcing them; the rebuild
    itself takes seconds.
 
 ## How to run and check
 - Tests: `conda run -n multilayer-optical-mcp python -m pytest tests/`. They import this checkout's `src/`;
   GitHub tests the installed package instead. Scripts outside pytest need `PYTHONPATH=src`.
-- Full suite: 1000 passed, 2 skipped, 46 s (measured 2026-12-16). `OPTICAL_NET_SELF_CHECK=0` runs it without
+- Full suite: 1023 passed, 2 skipped, 54 s (measured 2026-12-16). `OPTICAL_NET_SELF_CHECK=0` runs it without
   the self-check.
+- Longer random hunt: `python -m tests.random_operations 0 300 40 --slots 4` (4 minutes; options in the file).
 - The 2 skipped tests need `OPTICAL_NET_RUN_GNPY_E2E=1`; they build a network with real GNPy
   (passed 2026-12-16).
 - Lint: `conda run -n multilayer-optical-mcp python -m ruff check .` (clean, 2026-12-16).
