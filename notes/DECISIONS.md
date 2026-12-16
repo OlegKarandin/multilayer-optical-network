@@ -7,16 +7,14 @@ design rules are in `CLAUDE.md` and are not repeated here. "Project memory" = Cl
 - 2026-12-15 — Failing a site by its name (`B`) means failing its ROADM (`roadm_B`), and failing an unknown name is
   an error. Why: both reported "nothing went down", so a typo looked like a harmless failure. Source: user.
 - 2026-12-15 — Each direction of an IP link has its lightpath's full data rate. Why: the two directions are
-  separate signals on separate fibres, and demands are already one-way. Not implemented yet; today both
-  directions share one figure. Source: user.
+  separate signals on separate fibres, and demands are already one-way. Source: user.
 - 2026-12-15 — A lightpath occupies its wavelength in both directions. Why: it carries traffic both ways, so
-  both fibres are lit. Not implemented yet; `german_17` then needs another rebuild. Source: user.
+  both fibres are lit. Source: user.
 - 2026-12-15 — The simulator gets a self-check mode, built before the next bug hunt: it tests its own
   consistency and stops at the first broken rule. Source: user. On in tests, off in normal use (Claude's
   proposal).
 - 2026-12-15 — A lightpath carries traffic both ways: a demand B to A may reuse a lightpath lit A to B. Why: IP
-  links are already two-way. `german_17` is rebuilt, so its numbers change. Source: user. Claude chose the build settings (mean
-  target 0.6, cap 1.0) to keep the same 88 demands; the old ones gave 34.
+  links are already two-way. Source: user.
 - 2026-12-15 — "Link-disjoint" paths may share a ROADM site; only "node" forbids it. Source: user.
 - 2026-12-15 — If only the return-direction fibre fails, the lightpath goes down. Why: degrading that fibre
   already takes it down. Source: user.

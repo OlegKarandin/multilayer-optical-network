@@ -1,13 +1,13 @@
 # Concepts: multilayer-optical-network
 
 _Each term once, alphabetical. Plain definition, one example from this project, where it lives. Examples use
-the packaged `german_17` network; numbers read from its state file on 2026-12-15 unless marked. Paths are
+the packaged `german_17` network; numbers read from its state file on 2026-12-16 unless marked. Paths are
 under `src/multilayer_optical_network/`._
 
 ## Allocation
 **What it is:** carrying a list of traffic demands in Gbps: each one first fills spare capacity on lightpaths
 that are already lit, and new lightpaths are lit only where needed. RSA, by contrast, only lights lightpaths.
-**Example:** the 88 demands of `german_17` fit on 28 lightpaths because most of them share.
+**Example:** the 88 demands of `german_17` fit on 23 lightpaths because most of them share.
 **Where:** `solve_allocation` in `model/allocation.py`.
 
 ## Commit and reconcile
@@ -63,8 +63,8 @@ and amplifiers. It translates our model into GNPy's and reads back signal qualit
 
 ## Grooming
 **What it is:** carrying several services on one lightpath, and the map that records which ones.
-**Example:** the busiest IP links, such as `ipl-cand-d0008-0`, are on the working path of 8 services. A lightpath
-can be reused from either end.
+**Example:** the busiest IP link, `ipl-cand-d0035-0`, is on the working path of 12 services. A lightpath can be
+reused from either end.
 **Where:** `model/allocation.py`; the map is each service's paths in `model/ip_assets.py`.
 
 ## GSNR
@@ -76,7 +76,7 @@ from fibre nonlinearity. Higher is better.
 ## Inject degradation / inject failure
 **What it is:** the what-if tools. Degradation worsens the physics of one asset and recomputes margins;
 failure takes assets down completely.
-**Example:** in the demo, failing the hazard zone takes down 5 lightpaths and drops d0004. Cutting only the
+**Example:** in the demo, failing the hazard zone takes down 4 lightpaths and drops d0004. Cutting only the
 return-direction fibre also takes a lightpath down.
 **Where:** `model/whatif.py`.
 
@@ -88,10 +88,12 @@ questions.
 **Where:** `model/multilayer_graph.py` (layered), `model/solvers.py` (simple).
 
 ## Lightpath
-**What it is:** one optical channel between two sites, at one frequency and mode, over one or more OMSs.
-Each IP link rides exactly one.
-**Example:** `lp-cand-d0001-0` crosses `oms_0_1` and `oms_1_7` at 191.5 THz. The network has 28.
-**Where:** `model/assets.py`.
+**What it is:** an optical connection between two sites, at one frequency and mode, over one or more OMSs.
+It is two signals, one each way, so it occupies its frequency on the return lines too. Each IP link rides
+exactly one.
+**Example:** `lp-cand-d0001-0` crosses `oms_0_1` and `oms_1_7` at 191.5 THz, which is then also taken on
+`oms_7_1` and `oms_1_0`. The network has 23 lightpaths.
+**Where:** `model/assets.py`; `two_way_lines` in `model/optical_network.py`.
 
 ## Margin
 **What it is:** the GSNR left over: GSNR, minus what the mode requires, minus the design margin. Always
@@ -100,11 +102,11 @@ computed, never set.
 **Where:** `QoTState` in `model/qot.py`.
 
 ## Line rate
-**What it is:** the data rate a lightpath's mode carries. A real transceiver pair carries it in each direction
-at the same time; the model today gives one figure that both directions share.
-**Example:** `ipl-cand-d0008-0` has 800 Gbps and carries 300 one way and 500 the other. The model calls it full;
-counted per direction, the busier one is at 500 of 800.
-**Where:** `ip_link_capacity_gbps` in `model/network.py`, `offered_load_per_link` in `model/ip_routing.py`.
+**What it is:** the data rate a lightpath's mode carries, in each direction at the same time. An IP link's
+utilization is that of its busier direction.
+**Example:** `ipl-cand-d0035-0` has 800 Gbps and carries 500 one way and 700 the other: 700 of 800, or 87.5%.
+**Where:** `ip_link_capacity_gbps` in `model/network.py`, `offered_load_per_direction` in
+`model/ip_routing.py`.
 
 ## Mode (transceiver mode)
 **What it is:** a data rate and the GSNR it requires. Faster modes need a cleaner signal.
@@ -120,8 +122,8 @@ a separate OMS with its own equipment.
 ## Operating network and state file
 **What it is:** a network already carrying traffic, built offline by `multilayer-optical-network-build` and
 saved to a file, so loading it is fast.
-**Example:** `german_17_state.json`: 28 lightpaths, 88 services. Built with `--target-mean-util 0.6
---max-util-cap 1.0`, seed 0.
+**Example:** `german_17_state.json`: 23 lightpaths, 88 services. Built with the default settings and
+`--max-iters 10`; takes about 6 seconds (measured).
 **Where:** `model/scenario.py`, `build_cli.py`, `state_file.py`.
 
 ## Plan and validation
