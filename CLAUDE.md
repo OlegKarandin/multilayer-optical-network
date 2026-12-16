@@ -147,8 +147,11 @@ couplings directly. Any change touching modes, lightpaths or grooming needs one.
   scenario because GNPy mutates saturation in place.
 - **Checked against GNPy run directly:** `tests/gnpy_adapter/test_against_gnpy.py` writes the
   same network as GNPy's own files and must get the same GSNR to 0.0001 dB. A new physical
-  parameter gets a case there. Known gap: a recompute gives every neighbour the symbol rate
-  of the lightpath it computes, so mixed symbol rates are wrong by 0.1-0.3 dB.
+  parameter gets a case there.
+- **Symbol rates may be mixed.** A slow signal disturbs its neighbours more (equal power per
+  channel). A recompute gives every neighbour its own rate; a solver accepts a lightpath as if
+  the fibre were full of the slowest mode, and tests each rate once (`ModeRegistry.signals`).
+  A GSNR says nothing about modes with a higher rate (`ModeRegistry.feasible`).
 - **GNPy is pinned (`gnpy==2.14.0`).** Ground-truth tests drift across versions
   (solver tolerances), so a GNPy upgrade is its own change with re-baselined
   tests.

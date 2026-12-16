@@ -143,10 +143,10 @@ def _mode_infeasible_detail(model: NetworkModel, lp) -> Optional[dict]:
     # empty => GSNR is below every mode's threshold, so reroute/repair,
     # not a downshift, is the only fix.
     guard = model.design_margin_db
-    downshift = [m.id for m in sorted(model.modes.list(),
-                                      key=lambda m: -m.bitrate_gbps)
-                 if m.required_gsnr_db + guard <= st.gsnr_db
-                 and m.bitrate_gbps < cur.bitrate_gbps]
+    downshift = [m.id for m in sorted(
+                     model.modes.feasible(st.gsnr_db - guard, measured_with=cur.id),
+                     key=lambda m: -m.bitrate_gbps)
+                 if m.bitrate_gbps < cur.bitrate_gbps]
     return {
         "margin_db": st.margin_db,
         "gsnr_db": st.gsnr_db,

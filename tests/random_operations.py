@@ -57,10 +57,10 @@ from multilayer_optical_network.model.whatif import (
 STATS = collections.Counter()
 CACHES = {}          # with --gnpy: every cache of the adapter, shared by all sequences
 MODES = ModeRegistry([
-    TransceiverMode(id=i, bitrate_gbps=r, required_gsnr_db=q, symbol_rate_baud=87.5e9,
+    TransceiverMode(id=i, bitrate_gbps=r, required_gsnr_db=q, symbol_rate_baud=b,
                     channel_spacing_hz=100e9)
-    for i, r, q in (("100G", 100., 5.), ("200G", 200., 10.), ("400G", 400., 14.),
-                    ("800G", 800., 17.))])
+    for i, r, q, b in (("400G", 400., 14., 87.5e9), ("100G", 100., 5., 35e9),
+                       ("200G", 200., 13., 35e9), ("800G", 800., 17., 87.5e9))])
 REFUSALS = (ValueError, KeyError)          # PlanError and StateFileError are ValueErrors
 
 
@@ -69,7 +69,11 @@ def grid():
 
 
 # ---------------------------------------------------------------- fast stand-in physics
-def gsnr(model, oms_sequence, neighbours):
+def gsnr(model, oms_sequence, mode_id, neighbours):
+    """*neighbours*: their mode ids. A slow signal collects less amplifier noise and
+    disturbs its neighbours more."""
+    def rate(i):
+        return model.modes.get(i).symbol_rate_baud / 87.5e9
     by_ends = {(o.src_node_id, o.dst_node_id): o for o in model._oms.values()}
     there = [model._oms[i] for i in oms_sequence]
     back = [by_ends[o.dst_node_id, o.src_node_id] for o in there]
@@ -83,13 +87,14 @@ def gsnr(model, oms_sequence, neighbours):
                 elif e in model._fibers:
                     f = model._fibers[e]
                     noise += f.length_km / 80 * 10 ** (f.extra_loss_db / 10) * (
-                        1 + 0.01 * neighbours)
+                        1 + 0.01 * sum(1 / rate(i) for i in neighbours))
         worst = max(worst, noise)
-    return 22.5 - 10 * math.log10(worst)
+    return 22.5 - 10 * math.log10(worst * rate(mode_id))
 
 
 def fake_gated(*, model, store, oms_sequence, mode_id, loading, center_freq_hz=None, cache=None):
-    g = gsnr(model, oms_sequence, len(loading.channels) - 1)
+    g = gsnr(model, oms_sequence, mode_id, [
+        c.mode_id for c in loading.channels if c.center_freq_hz != center_freq_hz])
     return QoTState(g, g, g - model.modes.get(mode_id).required_gsnr_db
                     - model.design_margin_db), "fake"
 
@@ -103,7 +108,7 @@ class FakeQot:
         self.model = model
 
     def __call__(self, *, oms_sequence, direction, mode_id, loading):
-        g = gsnr(self.model, oms_sequence, len(loading.channels) - 1)
+        g = gsnr(self.model, oms_sequence, mode_id, [c.mode_id for c in loading.channels[1:]])
         return QoTState(g, g, 0.0)
 
 
@@ -168,7 +173,9 @@ def lightable(m, route):
     occ = occupied(m)
     if len(set().union(*(occ[i] for i in route))) >= grid().num_slots:
         return False
-    return gsnr(m, route, grid().num_slots - 1) >= 5.0 + m.design_margin_db
+    full = [m.modes.noisiest().id] * (grid().num_slots - 1)
+    return any(gsnr(m, route, mode.id, full) >= mode.required_gsnr_db + m.design_margin_db
+               for mode in m.modes.list())
 
 
 def disjoint_pair(m, routes, ends, rules):

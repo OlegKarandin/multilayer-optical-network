@@ -19,9 +19,9 @@ def _model() -> NetworkModel:
         TransceiverMode(id="400G", bitrate_gbps=400.0, required_gsnr_db=15.0,
                         symbol_rate_baud=87.5e9, channel_spacing_hz=100e9),
         TransceiverMode(id="200G", bitrate_gbps=200.0, required_gsnr_db=10.0,
-                        symbol_rate_baud=43.75e9, channel_spacing_hz=100e9),
+                        symbol_rate_baud=87.5e9, channel_spacing_hz=100e9),
         TransceiverMode(id="100G", bitrate_gbps=100.0, required_gsnr_db=5.0,
-                        symbol_rate_baud=21.875e9, channel_spacing_hz=100e9),
+                        symbol_rate_baud=87.5e9, channel_spacing_hz=100e9),
     ])
     m = NetworkModel(modes=modes)
     m.add_roadm(ROADM(id="roadm_A"))

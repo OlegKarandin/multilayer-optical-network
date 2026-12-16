@@ -108,6 +108,9 @@ def max_feasible_mode_view(model: NetworkModel) -> List[MaxFeasibleModeRow]:
     ceiling), or `infeasible` (GSNR below every mode). Lightpaths with no recorded
     QoT are omitted, never defaulted (same discipline as `margin_threshold_sweep`).
 
+    Modes with a higher symbol rate than the current one are never proposed: the
+    recorded GSNR does not tell theirs, which would be lower.
+
     This never mutates and never gates — mode stays a configured input. The
     `downshift`/`infeasible` rows overlap `validate_plan`'s MODE_INFEASIBLE finding
     by design; this view informs, validation gates."""
@@ -117,8 +120,8 @@ def max_feasible_mode_view(model: NetworkModel) -> List[MaxFeasibleModeRow]:
             st = model.get_qot_state(lp.id)
         except LookupError:
             continue
-        feasible = [m for m in model.modes.list()
-                    if m.required_gsnr_db + model.design_margin_db <= st.gsnr_db]
+        feasible = model.modes.feasible(st.gsnr_db - model.design_margin_db,
+                                        measured_with=lp.mode_id)
         if not feasible:
             rows.append(MaxFeasibleModeRow(lp.id, lp.mode_id, None, "infeasible"))
             continue

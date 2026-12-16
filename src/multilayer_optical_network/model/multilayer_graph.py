@@ -555,16 +555,9 @@ def place_demands(
     if s not in simple or t not in simple or not nx.has_path(simple, s, t):
         return []
     spectrum = build_spectrum_state(model, grid)
-    # S7-9: every new-lightpath run in this placement is probed at the SAME
-    # ref_mode (the registry's first mode), regardless of which mode
-    # _best_feasible_mode later selects for it. Correct only while GSNR is
-    # mode-independent given a fixed probe — true here because _build_loading
-    # doesn't populate the probe Channel's baud_rate_hz/roll_off from
-    # ref_mode_id (they fall back to build_si_for_loading's scalar default,
-    # the S2-4 residual), so the probe's spectral shape doesn't vary with
-    # ref_mode either. Would need to re-probe at the delivered mode if
-    # per-format baud is ever threaded through this probe.
-    ref_mode = model.modes.list()[0].id
+    # The neighbours of every probe are of the noisiest mode; `_best_feasible_mode` tests
+    # one mode per symbol rate among them.
+    ref_mode = model.modes.noisiest().id
     out: List[Placement] = []
     seen: set = set()
     examined = 0     # DISTINCT routes examined (budget counter, not raw emissions)
@@ -648,7 +641,7 @@ def place_demands(
                         if extra:
                             loading = LoadingState(loading.channels + extra)
                 mode, gsnr, composed = _best_feasible_mode(
-                    model, qot, oms_seq, loading, ref_mode)
+                    model, qot, oms_seq, loading)
                 if mode is None:
                     feasible = False
                     break

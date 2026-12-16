@@ -24,7 +24,7 @@ from typing import NamedTuple, Optional, Tuple
 
 from ..model import self_check
 from ..model.assets import Direction
-from ..model.optical_network import OpticalNetworkModel
+from ..model.optical_network import OpticalNetworkModel, two_way_lines
 from ..model.qot import ElementSnapshot, QoTBreakdown, QoTState
 from ..model.qot_results import QoTResultStore, QoTCache
 from .loading import Channel, LoadingState
@@ -53,6 +53,22 @@ def _ensure_min_two_channels(loading: LoadingState, probe_freq_hz: float) -> Loa
     helper = replace(probe, center_freq_hz=far)
     return LoadingState(channels=tuple(sorted((probe, helper),
                                               key=lambda c: c.center_freq_hz)))
+
+
+def _with_signals(model: OpticalNetworkModel, loading: LoadingState) -> LoadingState:
+    """*loading* with the symbol rate and roll-off of every channel filled in from its mode,
+    where the channel does not say. One with a mode the model does not know keeps None, and
+    ``build_si_for_loading`` gives it the probe's."""
+    modes = {m.id: m for m in model.modes.list()}
+
+    def fill(c: Channel) -> Channel:
+        mode = modes.get(c.mode_id)
+        if mode is None:
+            return c
+        return replace(
+            c, baud_rate_hz=mode.symbol_rate_baud if c.baud_rate_hz is None else c.baud_rate_hz,
+            roll_off=mode.roll_off if c.roll_off is None else c.roll_off)
+    return LoadingState(tuple(fill(c) for c in loading.channels))
 
 
 def _find_probe_index(loading: LoadingState, probe_freq_hz: float) -> int:
@@ -320,7 +336,7 @@ def _propagate_loading(
 
     # ------------------------------------------------------------------ SI construction
     si = build_si_for_loading(
-        loading_for_gnpy,
+        _with_signals(model, loading_for_gnpy),
         baud_rate=mode.symbol_rate_baud,
         roll_off=mode.roll_off,
     )
@@ -724,7 +740,7 @@ def _resolve_unpropagated_path(
         uids = uids + (drop_roadm.uid,)
         elements = elements + [drop_roadm]
 
-    si = build_si_for_loading(loading_for_gnpy, baud_rate=mode.symbol_rate_baud,
+    si = build_si_for_loading(_with_signals(model, loading_for_gnpy), baud_rate=mode.symbol_rate_baud,
                               roll_off=mode.roll_off)
 
     by_uid = {n.uid: n for n in network.nodes}
@@ -986,9 +1002,10 @@ def gated_qot(
     return bwd_state, bwd_rid
 
 
-def _per_path_loading(grid, occ_mask: int, probe_slot: int, mode_id: str) -> LoadingState:
-    """Probe channel at *probe_slot* plus the channels lit on this path's own OMS
-    (``occ_mask`` = the path's per-OMS occupancy already restricted to lit slots).
+def _per_path_loading(grid, neighbours: "dict[int, Channel]", probe_slot: int,
+                      mode_id: str) -> LoadingState:
+    """Probe channel at *probe_slot* plus *neighbours*: the channel lit in each other slot
+    on this path's own OMS.
 
     Mirrors ``allocation._build_loading``: interferers come from the path's OMS
     occupancy, not a global concat, so channels on disjoint fibers never appear
@@ -996,12 +1013,33 @@ def _per_path_loading(grid, occ_mask: int, probe_slot: int, mode_id: str) -> Loa
     # Channels must be frequency-sorted: gnpy orders SpectralInformation carriers
     # by frequency, so the probe index (resolved by frequency) only aligns with
     # the SI arrays when the loading is already ascending.
-    slots = sorted({probe_slot} | {s for s in range(grid.num_slots)
-                                   if (occ_mask >> s) & 1})
+    slots = sorted({probe_slot, *neighbours})
     channels = tuple(
-        Channel(grid.freq(s), grid.spacing_hz, None, mode_id) for s in slots
+        Channel(grid.freq(s), grid.spacing_hz, None, mode_id) if s == probe_slot
+        else replace(neighbours[s], center_freq_hz=grid.freq(s), slot_width_hz=grid.spacing_hz)
+        for s in slots
     )
     return LoadingState(channels)
+
+
+def _signals_lit(model: OpticalNetworkModel, grid) -> "dict[str, dict[int, str]]":
+    """For every OMS, the mode standing for the signal in each lit slot (``same_signal``, so
+    that the cache does not tell apart modes the line cannot). Two lightpaths on one slot
+    are a wavelength clash; the noisier one counts."""
+    lit: dict = {}
+    for lp in model.list_lightpaths():
+        mode = model.modes.same_signal(lp.mode_id)
+        slot = grid.slot_of(lp.center_freq_hz)
+        for oms_id in two_way_lines(model, lp.oms_sequence):
+            at = lit.setdefault(oms_id, {})
+            at[slot] = _noisier(model, at.get(slot), mode.id)
+    return lit
+
+
+def _noisier(model: OpticalNetworkModel, a: Optional[str], b: str) -> str:
+    if a is None:
+        return b
+    return min(a, b, key=lambda mode_id: model.modes.get(mode_id).symbol_rate_baud)
 
 
 def unattributed_channel_freqs_hz(model: OpticalNetworkModel, loading: LoadingState) -> Tuple[float, ...]:
@@ -1105,10 +1143,10 @@ def recompute_qot_under_loading(
 
     Writes QoTState on the model and returns {lp_id: (QoTState, result_id)}.
     """
-    from ..model.spectrum import SpectrumGrid, build_spectrum_state, occupied_along
+    from ..model.spectrum import SpectrumGrid
 
     grid = SpectrumGrid.default()
-    model_state = build_spectrum_state(model, grid)
+    signals = _signals_lit(model, grid)
     # S8-1: a lightpath crossing a failed asset stays down. Recompute must NOT
     # overwrite inject_failure's -inf sentinel with a feasible GSNR (synthesis
     # ignores _failed_assets, so the cut fiber still propagates a signal). Re-apply
@@ -1116,19 +1154,18 @@ def recompute_qot_under_loading(
     failed = model.failed_assets()
     # Slots lit by the passed loading (a make-before-break drop removes a channel
     # as an interferer; duplicate frequencies collapse to one slot bit).
-    lit = 0
+    lit: dict = {}
     for ch in loading.channels:
         try:
-            lit |= 1 << grid.slot_of(ch.center_freq_hz)
+            lit[grid.slot_of(ch.center_freq_hz)] = ch
         except ValueError:
             continue  # off-grid channel contributes no grid interferer
 
     # Slots explained by SOME committed lightpath, on any OMS. Used below to
     # distinguish "this lit slot is a committed channel, scope it to its real
     # OMS" from "this lit slot has no committed source, honor it everywhere".
-    known = 0
-    for bits in model_state.values():
-        known |= bits
+    known = {slot for at in signals.values() for slot in at}
+    uncommitted = {slot: ch for slot, ch in lit.items() if slot not in known}
 
     results: dict[str, Tuple[QoTState, str]] = {}
     for lp in model.list_lightpaths():
@@ -1158,10 +1195,15 @@ def recompute_qot_under_loading(
         probe_slot = grid.slot_of(lp.center_freq_hz)
         # Committed channels on lp's own OMS (unchanged, fiber-scoped) OR'd with
         # lit-but-uncommitted slots (additive, unscoped — see docstring).
-        own_committed = occupied_along(model_state, lp.oms_sequence) & lit
-        uncommitted = lit & ~known & grid.all_slots_mask
-        occ = own_committed | uncommitted
-        per_path = _per_path_loading(grid, occ, probe_slot, lp.mode_id)
+        # A slot lit by different lightpaths along the way counts as the noisier one.
+        on_path: dict = {}
+        for oms_id in lp.oms_sequence:
+            for slot, neighbour in signals[oms_id].items():
+                if slot in lit:
+                    on_path[slot] = _noisier(model, on_path.get(slot), neighbour)
+        neighbours = {slot: Channel(grid.freq(slot), grid.spacing_hz, None, neighbour)
+                      for slot, neighbour in on_path.items()} | uncommitted
+        per_path = _per_path_loading(grid, neighbours, probe_slot, lp.mode_id)
         state, rid = gated_qot(model=model, store=store,
                                oms_sequence=lp.oms_sequence,
                                mode_id=lp.mode_id, loading=per_path,

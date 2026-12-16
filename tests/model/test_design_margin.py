@@ -92,13 +92,13 @@ def test_mode_selection_respects_the_margin():
     bare = NetworkModel(modes=_MODES, design_margin_db=0.0)
     guarded = NetworkModel(modes=_MODES, design_margin_db=0.5)
     q = _Qot(10.4)
-    assert _best_feasible_mode(bare, q, ("oms-x",), None, "hi")[0].id == "hi"
-    assert _best_feasible_mode(guarded, q, ("oms-x",), None, "hi")[0].id == "lo"
+    assert _best_feasible_mode(bare, q, ("oms-x",), None)[0].id == "hi"
+    assert _best_feasible_mode(guarded, q, ("oms-x",), None)[0].id == "lo"
 
 
 def test_no_feasible_mode_under_a_large_margin():
     m = NetworkModel(modes=_MODES, design_margin_db=6.0)
-    mode, gsnr, composed = _best_feasible_mode(m, _Qot(10.4), ("oms-x",), None, "hi")
+    mode, gsnr, composed = _best_feasible_mode(m, _Qot(10.4), ("oms-x",), None)
     assert mode is None and gsnr == 10.4
     assert composed is False   # _Qot has no compose_gsnr -- always the exact path
 

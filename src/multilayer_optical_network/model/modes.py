@@ -17,6 +17,34 @@ class ModeRegistry:
     def list(self) -> Tuple[TransceiverMode, ...]:
         return tuple(self._by_id.values())
 
+    # GSNR depends on a mode only through its signal (``TransceiverMode.signal``), so one
+    # mode per signal is enough to measure with.
+
+    def signals(self) -> Tuple[TransceiverMode, ...]:
+        """The first mode of each signal, in the order of the registry."""
+        first: dict = {}
+        for mode in self._by_id.values():
+            first.setdefault(mode.signal, mode)
+        return tuple(first.values())
+
+    def same_signal(self, mode_id: str) -> TransceiverMode:
+        """The mode that stands for *mode_id* in ``signals()``."""
+        signal = self._by_id[mode_id].signal
+        return next(m for m in self._by_id.values() if m.signal == signal)
+
+    def noisiest(self) -> TransceiverMode:
+        """The mode that disturbs its neighbours most: the one with the lowest symbol rate,
+        since every channel has the same power and a slow one concentrates it."""
+        return min(self.signals(), key=lambda m: m.symbol_rate_baud)
+
+    def feasible(self, gsnr_db: float, *, measured_with: str) -> Tuple[TransceiverMode, ...]:
+        """The modes that work at a GSNR (less any margin) measured with the signal of
+        *measured_with*. Faster modes are left out: their GSNR would be lower. A slower one
+        has a higher GSNR on the same path, so it works at least as well."""
+        rate = self._by_id[measured_with].symbol_rate_baud
+        return tuple(m for m in self._by_id.values()
+                     if m.symbol_rate_baud <= rate and m.required_gsnr_db <= gsnr_db)
+
 
 def load_modulation_formats(yaml_path: Path) -> ModeRegistry:
     raw = yaml.safe_load(Path(yaml_path).read_text(encoding="utf-8"))

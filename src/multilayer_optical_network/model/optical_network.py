@@ -68,6 +68,12 @@ class OpticalNetworkModel:
         self, modes: ModeRegistry, grid: Optional["SpectrumGrid"] = None,
         design_margin_db: float = DEFAULT_DESIGN_MARGIN_DB,
     ) -> None:
+        if grid is not None:
+            for mode in modes.list():
+                if mode.symbol_rate_baud > grid.spacing_hz:
+                    raise ValueError(
+                        f"mode {mode.id!r}: a {mode.symbol_rate_baud / 1e9:g} GBd signal does "
+                        f"not fit a {grid.spacing_hz / 1e9:g} GHz channel")
         self.modes = modes
         self._grid = grid
         self.design_margin_db = design_margin_db
@@ -414,6 +420,9 @@ class OpticalNetworkModel:
         self.modes.get(mode_id)  # raises KeyError if unknown mode
         lp = self._lightpaths[lp_id]
         self._lightpaths[lp_id] = replace(lp, mode_id=mode_id)
+        # Another symbol rate also disturbs the neighbours differently.
+        if self.modes.get(mode_id).signal != self.modes.get(lp.mode_id).signal:
+            self._invalidate_qot_sharing_oms(lp.oms_sequence)
         # S1-7: the mode's required-GSNR threshold changed, so this lightpath's
         # margin (hence derived capacity) is stale until recompute. Clear it so
         # ip_link_capacity_gbps reports "unknown" rather than a stale value.

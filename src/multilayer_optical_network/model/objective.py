@@ -505,7 +505,7 @@ def verify_and_reseed(
         `transient` findings, there is no "later state" here for it to
         resolve at."""
     grid = SpectrumGrid.default()
-    ref_mode_id = model.modes.list()[0].id  # same "registry's first mode" convention
+    ref_mode_id = model.modes.noisiest().id  # same "fibre full of the noisiest" convention
     # place_demands/_assign_on_route both use (see their own ref_mode/
     # ref_mode_id locals) -- deterministic given `model`, so recomputing it
     # here reproduces the EXACT probe composition was measured against

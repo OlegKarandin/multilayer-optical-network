@@ -169,7 +169,7 @@ def _clear_of(model, qot, working: Placement, protection: Placement,
     if not any(taken.get(oms, 0) >> run.lam & 1
                for run in protection.new_lightpaths for oms in run.oms_sequence):
         return protection
-    ref_mode = model.modes.list()[0].id
+    ref_mode = model.modes.noisiest().id
     runs = []
     for run in protection.new_lightpaths:
         slot = first_fit_slot(spectrum, run.oms_sequence, grid, extra_state=taken)
@@ -179,7 +179,7 @@ def _clear_of(model, qot, working: Placement, protection: Placement,
             lit = {oms: spectrum.get(oms, 0) | taken.get(oms, 0) for oms in run.oms_sequence}
             loading = _build_loading(grid, lit, run.oms_sequence, slot, ref_mode, fill_policy)
             mode, gsnr, estimated = _best_feasible_mode(
-                model, qot, run.oms_sequence, loading, ref_mode)
+                model, qot, run.oms_sequence, loading)
             if mode is None:
                 return None
             run = replace(run, lam=slot, mode_id=mode.id, gsnr_db=gsnr,

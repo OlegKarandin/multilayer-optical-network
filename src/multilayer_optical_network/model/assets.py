@@ -65,6 +65,12 @@ class TransceiverMode:
     # that historical constant so every existing construction is unaffected.
     roll_off: float = 0.15
 
+    @property
+    def signal(self) -> Tuple[float, float]:
+        """What the line sees of a mode: modes that agree here have the same GSNR and
+        disturb their neighbours alike."""
+        return self.symbol_rate_baud, self.roll_off
+
 
 @dataclass(frozen=True)
 class OMS:

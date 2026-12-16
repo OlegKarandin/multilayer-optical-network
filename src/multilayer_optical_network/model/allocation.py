@@ -4,8 +4,8 @@ Both follow the route-first / mode-from-SNR contract: route by total fiber
 length, evaluate GSNR on that path via the GNPy adapter (through the
 `QotEvaluator` seam), and accept iff at least one mode is feasible — the
 delivered mode is the highest-bitrate one the GSNR supports, gated on the worse
-of the two directions. With a single transponder type, GSNR is mode-independent,
-so one QoT call per direction suffices.
+of the two directions. GSNR depends on a mode only through its symbol rate and roll-off,
+so one QoT call per direction and symbol rate suffices.
 
 Outcomes are typed (`solution`/`partial`/`no_solution`); resource exhaustion is
 a typed result, never an exception.
@@ -18,7 +18,7 @@ by synthesizing a Service per demand on a clone and committing it through the re
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 
 from .assets import Direction
@@ -43,12 +43,19 @@ from ..gnpy_adapter.loading import Channel, LoadingState
 from ..gnpy_adapter.adapter import compute_qot, harvest_qot, harvest_cache_key
 from ..gnpy_adapter.composition import (
     DEFAULT_TX_OSNR_DB, MAX_COMPOSED_HOPS, compose_gsnr_db, endpoint_noise_lin,
-    oms_fingerprint,
+    increment_key,
 )
 from ..gnpy_adapter.translate import reverse_oms_sequence
 
 # Candidate routes considered per demand when searching for a feasible placement.
 _ROUTE_CAP = 8
+
+
+def _one_signal(model: NetworkModel, loading: LoadingState) -> bool:
+    """Whether all channels look alike on the line. Only then does one propagation tell the
+    GSNR of every slot: with mixed symbol rates each channel sees other neighbours."""
+    return len({model.modes.get(mode_id).signal
+                for mode_id in {c.mode_id for c in loading.channels}}) == 1
 
 
 class QotEvaluator(Protocol):
@@ -103,7 +110,8 @@ class AdapterEvaluator:
                 slots = {self._grid.slot_of(c.center_freq_hz) for c in loading.channels}
             except ValueError:
                 slots = None                      # off-grid channel -> normal path
-            if slots is not None and len(slots) == self._grid.num_slots:
+            if (slots is not None and len(slots) == self._grid.num_slots
+                    and _one_signal(self._model, loading)):
                 key = harvest_cache_key(self._model, tuple(oms_sequence), direction,
                                         mode_id)
                 vec = self._harvest_cache.get(key)
@@ -118,7 +126,7 @@ class AdapterEvaluator:
                             loading, capture_increments=True)
                         for oms_id, inc in increments.items():
                             self._increments.put(
-                                oms_fingerprint(self._model, oms_id), inc)
+                                increment_key(self._model, oms_id, mode_id), inc)
                     else:
                         vec = harvest_qot(self._model, tuple(oms_sequence), direction,
                                           mode_id, loading)
@@ -188,7 +196,7 @@ class AdapterEvaluator:
             return None              # past where the error bound was MEASURED
         parts = []
         for oms_id in seq:
-            vec = self._increments.get(oms_fingerprint(self._model, oms_id))
+            vec = self._increments.get(increment_key(self._model, oms_id, mode_id))
             if vec is None or slot not in vec:
                 return None          # uncalibrated OMS -- never guess
             parts.append(vec[slot])
@@ -288,7 +296,9 @@ def _build_loading(
     fill_policy: FillPolicy = FillPolicy.FULL,
 ) -> LoadingState:
     """Probe channel at *probe_slot* plus its WDM neighbors (which set NLI). Probe
-    goes first so the adapter identifies it.
+    goes first so the adapter identifies it. Callers pass the noisiest mode of the registry
+    as *ref_mode_id*: what is lit later may be that, and `_best_feasible_mode` replaces the
+    probe's by each signal it tests.
 
     Under ``ACTUAL`` the neighbors are the channels already lit on the path's OMS
     (a subset of the eventual load). Under ``FULL`` every other grid slot is lit,
@@ -332,8 +342,8 @@ def _composed_worse_direction(
         slots = {grid.slot_of(c.center_freq_hz) for c in loading.channels}
     except ValueError:
         return None                           # off-grid channel -> not a full comb
-    if len(slots) != grid.num_slots:
-        return None                           # ACTUAL/subset loading: table is meaningless
+    if len(slots) != grid.num_slots or not _one_signal(model, loading):
+        return None                           # ACTUAL/subset/mixed: table is meaningless
     probe = next((c for c in loading.channels if c.mode_id == ref_mode_id), None)
     if probe is None:
         return None
@@ -349,9 +359,10 @@ def _composed_worse_direction(
 
 def _best_feasible_mode(
     model: NetworkModel, qot: QotEvaluator, oms_sequence: Tuple[str, ...],
-    loading: LoadingState, ref_mode_id: str,
+    loading: LoadingState,
 ):
-    """Worse-direction GSNR -> highest-bitrate mode under threshold (or None).
+    """Worse-direction GSNR -> highest-bitrate mode under threshold (or None). Each signal
+    of the registry is measured once, as the first channel of *loading* among the others.
 
     Prefers COMPOSITION (summing cached per-OMS 1/gsnr_lin increments) over
     propagation when every gate below is satisfied, because propagation dominates
@@ -378,18 +389,23 @@ def _best_feasible_mode(
     `NewLightpathRun.gsnr_estimated` (Task A6), which `objective.
     verify_and_reseed` later reads to decide whether a run needs an exact
     re-propagation before it is trusted for the stored/persisted margin."""
-    composed = _composed_worse_direction(model, qot, oms_sequence, loading, ref_mode_id)
-    gsnr = composed if composed is not None else min(
-        qot(oms_sequence=oms_sequence, direction=d,
-            mode_id=ref_mode_id, loading=loading).gsnr_db
-        for d in (Direction.FORWARD, Direction.BACKWARD)
-    )
-    guard = model.design_margin_db
-    feasible = [m for m in model.modes.list()
-                if m.required_gsnr_db + guard <= gsnr]
-    if not feasible:
-        return None, gsnr, composed is not None
-    return max(feasible, key=lambda m: m.bitrate_gbps), gsnr, composed is not None
+    best = None
+    for ref in model.modes.signals():
+        probing = None if loading is None else LoadingState(
+            (replace(loading.channels[0], mode_id=ref.id), *loading.channels[1:]))
+        composed = _composed_worse_direction(model, qot, oms_sequence, probing, ref.id)
+        gsnr = composed if composed is not None else min(
+            qot(oms_sequence=oms_sequence, direction=d,
+                mode_id=ref.id, loading=probing).gsnr_db
+            for d in (Direction.FORWARD, Direction.BACKWARD)
+        )
+        feasible = [m for m in model.modes.list() if m.signal == ref.signal
+                    and m.required_gsnr_db + model.design_margin_db <= gsnr]
+        mode = max(feasible, key=lambda m: m.bitrate_gbps, default=None)
+        if best is None or mode is not None and (
+                best[0] is None or mode.bitrate_gbps > best[0].bitrate_gbps):
+            best = mode, gsnr, composed is not None
+    return best
 
 
 def _assign_on_route(
@@ -409,7 +425,7 @@ def _assign_on_route(
     # NewLightpathRun, solve_allocation's shape, does -- see Task A6) --
     # composed-vs-exact is discarded here, not threaded anywhere.
     mode, gsnr, _composed = _best_feasible_mode(
-        model, qot, route.oms_sequence, loading, ref_mode_id)
+        model, qot, route.oms_sequence, loading)
     if mode is None:
         return None
     if require_gbps is not None and mode.bitrate_gbps < require_gbps:
@@ -500,7 +516,7 @@ def solve_rsa(
     shortest-path and constraints are always per-demand."""
     grid = SpectrumGrid.default()
     work = build_spectrum_state(model, grid)
-    ref_mode = model.modes.list()[0].id
+    ref_mode = model.modes.noisiest().id
     placements: List[DemandPlacement] = []
     unplaced: List[Tuple[str, str]] = []
 

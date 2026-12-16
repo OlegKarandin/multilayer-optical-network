@@ -118,6 +118,12 @@ def oms_fingerprint(model: OpticalNetworkModel, oms_id: str) -> tuple:
     return tuple(_oms_fingerprint_parts(model, oms_id))
 
 
+def increment_key(model: OpticalNetworkModel, oms_id: str, mode_id: str) -> tuple:
+    """Key of one OMS's increments in the ``IncrementCache``: the OMS's physics and the
+    signal all channels had when they were captured."""
+    return oms_fingerprint(model, oms_id), model.modes.get(mode_id).signal
+
+
 def _terminal_roadm_ids(
     model: OpticalNetworkModel, oms_sequence: Tuple[str, ...], direction: Direction,
 ) -> Tuple[str, str]:
