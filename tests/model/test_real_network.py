@@ -1,13 +1,14 @@
 """The sealed real network: what can be measured, what stays hidden, what reaches the model."""
 import json
-from dataclasses import fields
+from dataclasses import fields, replace
 
 import pytest
 
-from multilayer_optical_network.gnpy_adapter import adapter
+from multilayer_optical_network.gnpy_adapter import adapter, synthesize
 from multilayer_optical_network.model.assets import Lightpath
 from multilayer_optical_network.model.commit import commit_plan
 from multilayer_optical_network.model.ip_assets import IPLink, Service
+from multilayer_optical_network.model.optical_network import FrozenModelError
 from multilayer_optical_network.model.plan import (
     Plan, PlanError, ProvisionLightpath, RerouteService, SetModulationFormat, TeardownLightpath,
 )
@@ -18,7 +19,7 @@ from multilayer_optical_network.model.real_network import (
 )
 from multilayer_optical_network.model.snapshots import SnapshotStore
 from multilayer_optical_network.model.validate import recompute_if_possible
-from multilayer_optical_network.model.whatif import inject_failure
+from multilayer_optical_network.model.whatif import inject_degradation, inject_failure
 from multilayer_optical_network.state_file import StateFileError
 from multilayer_optical_network.testing import _model_with_lightpath
 
@@ -96,7 +97,8 @@ def test_its_own_design_margin_also_holds_for_signals_already_computed(model):
     assert model.design_margin_db == 0.5
 
 
-@pytest.mark.parametrize("bad", [-0.1, float("nan"), float("inf"), "1", True])
+@pytest.mark.parametrize("bad", [-0.1, float("nan"), float("inf"), "1", True,
+                                 pytest.param(10**400, id="huge")])
 def test_a_wrong_design_margin_is_refused(model, bad):
     with pytest.raises(ValueError):
         RealNetwork(model, design_margin_db=bad)
@@ -105,6 +107,7 @@ def test_a_wrong_design_margin_is_refused(model, bad):
 @pytest.mark.parametrize("bad", [
     {F: 3.0, "typo": 1.0}, {F: 3.0, G: -1.0}, {F: 3.0, G: float("nan")},
     {F: 3.0, G: float("inf")}, {F: 3.0, G: "1"}, {F: 3.0, G: 40.1},
+    {F: 3.0, G: 10**400},
 ])
 def test_one_wrong_entry_changes_nothing(model, bad):
     real = RealNetwork(model)
@@ -159,11 +162,63 @@ def test_an_unknown_lightpath_is_named(model):
 
 
 def test_no_log_line_tells_where_the_loss_is(model, caplog):
-    """GNPy warns about an amplifier that has to make up for a high loss, by its name.
-    Once per network it has not seen, so this loss is used in no other test."""
+    """GNPy warns about an amplifier that has to make up for a high loss, by its name."""
     real = RealNetwork(model, extra_loss_db={F: 21.7})
     gsnr(real)
     assert "edfa" not in caplog.text and "gain" not in caplog.text
+
+
+@pytest.fixture
+def designs(monkeypatch):
+    """Grows by one with every network that GNPy builds instead of taking it from a cache.
+    Whoever finds the network built sees no log line from GNPy and waits less."""
+    made, design = [], synthesize.gnpy_design_network
+
+    def counted(*args):
+        made.append(1)
+        return design(*args)
+    monkeypatch.setattr(synthesize, "gnpy_design_network", counted)
+    synthesize.clear_network_cache()
+    return made
+
+
+def test_a_guess_of_the_hidden_loss_costs_the_model_as_much_as_any_other(model, store, designs):
+    gsnr(RealNetwork(model, extra_loss_db={F: 3.0}))
+    for fibre in (F, G):
+        designs.clear()
+        inject_degradation(model.clone(), store=store, asset_id=fibre, loss_delta=3.0)
+        assert len(designs) == 1
+
+
+def test_a_computation_that_fails_leaves_no_network_to_the_model(
+        model, store, designs, monkeypatch):
+    def fails(**_):
+        synthesize.build_gnpy_network(real._net)
+        raise ValueError("math domain error")
+    real = RealNetwork(model, extra_loss_db={F: 3.0})
+    with monkeypatch.context() as m:
+        m.setattr(adapter, "gated_qot", fails)
+        assert gsnr(real) is None
+    for _ in range(2):                  # the second finds what the first built
+        inject_degradation(model.clone(), store=store, asset_id=F, loss_delta=3.0)
+    assert len(designs) == 2
+
+
+def test_the_real_network_does_not_use_what_the_model_built(model, store, designs):
+    inject_degradation(model.clone(), store=store, asset_id=F, loss_delta=3.0)
+    designs.clear()
+    gsnr(RealNetwork(model, extra_loss_db={F: 3.0}))
+    assert len(designs) == 1
+
+
+def test_many_differences_cost_one_computation(model, designs):
+    real = RealNetwork(model, extra_loss_db={F: 3.0})
+    real.set_extra_loss({F: 1.0, G: 2.0})
+    real.set_extra_loss({F: 4.0})
+    gsnr(real)
+    real.apply(new_lp(193.5e12))
+    gsnr(real)                          # the same fibres, so the same network
+    assert len(designs) == 1
 
 
 def test_its_repr_tells_nothing(model):
@@ -200,6 +255,39 @@ def test_a_mended_cut_leaves_the_hidden_loss(real):
     real.fail([F])
     assert real.repair([F]) == (F,)
     assert gsnr(real) == pytest.approx(weak, abs=1e-9)
+
+
+@pytest.fixture
+def off(model):
+    """The model with a stored signal that a computation does not give, as in a file."""
+    state = model.get_qot_state("lp1")
+    model.set_qot_state("lp1", replace(
+        state, gsnr_db=state.gsnr_db + 0.06, margin_db=state.margin_db + 0.06))
+    return model
+
+
+def test_a_mended_cut_reads_as_before_when_the_stored_signal_was_off(off):
+    real = RealNetwork(off)
+    before = real.measure()
+    real.fail([F])
+    real.measure()
+    real.repair([F])
+    assert real.measure() == before
+
+
+def test_a_loss_taken_away_reads_as_before_when_the_stored_signal_was_off(off):
+    real = RealNetwork(off)
+    before = real.measure()
+    real.set_extra_loss({F: 3.0})
+    real.measure()
+    real.set_extra_loss({F: 0.0})
+    assert real.measure() == before
+
+
+def test_what_is_down_in_the_model_stays_down(off):
+    inject_failure(off, (F,))
+    real = RealNetwork(off)
+    assert real.status().down_lightpaths == ("lp1",) and gsnr(real) is None
 
 
 def test_a_loss_set_during_a_cut_is_there_after_the_repair(real, model):
@@ -378,6 +466,12 @@ def test_a_step_the_model_refuses_is_in_neither(model, real, store):
     assert model.get_lightpath("lp1").center_freq_hz == 193.4e12
 
 
+def test_a_frozen_model_leaves_the_step_in_neither(model, real):
+    with pytest.raises(FrozenModelError):
+        both_networks(real)(model.freeze(), new_lp(193.5e12))
+    assert [m.lightpath_id for m in real.measure()] == ["lp1"]
+
+
 # ------------------------------------------------------------------ start file
 
 def test_the_start_file(model, tmp_path):
@@ -407,7 +501,10 @@ def test_an_empty_start_file_changes_nothing(model, tmp_path):
     '{"extra_los_db": {}}', '{"extra_loss_db": {"typo": 1}}', '{"extra_loss_db": {"%s": -1}}' % F,
     '[]', '{"extra_loss_db": []}', '{"extra_loss_db": {"%s": NaN}}' % F,
     '{"failed_assets": ["typo"]}', '{"failed_assets": "A"}', '{"failed_assets": [["A"]]}',
-    '{"extra_loss_db": {"%s": 60}}' % F, '{"design_margin_db": "1"}', '{"extra_loss_db": ',
+    '{"extra_loss_db": {"%s": 60}}' % F,
+    pytest.param('{"extra_loss_db": {"%s": 1%s}}' % (F, "0" * 400), id="huge loss"),
+    pytest.param('{"design_margin_db": 1%s}' % ("0" * 400), id="huge margin"),
+    '{"design_margin_db": "1"}', '{"extra_loss_db": ',
 ])
 def test_a_wrong_start_file_is_refused(model, tmp_path, bad):
     path = tmp_path / "real.json"
