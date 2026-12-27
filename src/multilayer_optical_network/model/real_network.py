@@ -18,11 +18,18 @@ import logging
 import math
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Container, Iterable, Iterator, Mapping, Optional, Tuple
 
+from ..state_file import StateFileError, _read_json
+from .assets import Lightpath
+from .commit import Actuator, full_actuator
 from .ip_routing import IPRoutingResult, simulate_ip_routing
 from .network import NetworkModel
+from .optical_network import two_way_lines
+from .plan import PlanError, PlanOp, ProvisionLightpath, apply_op
 from .qot_results import QoTResultStore
+from .spectrum import SpectrumGrid
 from .validate import recompute_if_possible
 from .whatif import inject_failure
 
@@ -167,6 +174,36 @@ class RealNetwork:
             self._net.clear_failed(mended)
         return mended
 
+    # ---------------------------------------------------------------- changes
+
+    def apply(self, op: PlanOp) -> None:
+        """Carry out one step of a plan. Raises PlanError when the step is refused, and then
+        nothing has changed. Besides what the model refuses, a new lightpath is refused when
+        its channel is in use on its way: the model may not know that."""
+        changed = self._net.clone()
+        apply_op(changed, op)
+        if isinstance(op, ProvisionLightpath):
+            self._check_channel_is_free(op.lightpath)
+        self._net = changed
+
+    def _check_channel_is_free(self, new: Lightpath) -> None:
+        net, grid = self._net, SpectrumGrid.default()
+        try:
+            slot = grid.slot_of(new.center_freq_hz)
+        except ValueError as exc:
+            raise PlanError(f"provision: {exc}") from None
+        lines = set(two_way_lines(net, new.oms_sequence))
+        for lp in net.list_lightpaths():
+            try:
+                same_channel = grid.slot_of(lp.center_freq_hz) == slot
+            except ValueError:          # outside the grid, so on no channel
+                continue
+            shared = lines.intersection(two_way_lines(net, lp.oms_sequence))
+            if same_channel and shared:
+                raise PlanError(
+                    f"provision: in the real network the channel at "
+                    f"{new.center_freq_hz / 1e12:g} THz is in use on {sorted(shared)}")
+
     # ---------------------------------------------------------------- readings
 
     def measure(self, lightpath_ids: Optional[Iterable[str]] = None) -> Tuple[Measurement, ...]:
@@ -222,3 +259,44 @@ def sync_failures(
         inject_failure(model, added)
     recompute_if_possible(model, store)
     return FailureSync(added, cleared, tuple(name for name in new if name not in added))
+
+
+def both_networks(real: RealNetwork) -> Actuator:
+    """An actuator for ``commit_plan``: each step goes to the real network first and then to
+    the model. A step that either of them refuses is in neither."""
+    def actuator(model: NetworkModel, op: PlanOp) -> bool:
+        apply_op(model.clone(), op)     # raises if the model would refuse it afterwards
+        real.apply(op)
+        return full_actuator(model, op)
+    return actuator
+
+
+_START_KEYS = ("extra_loss_db", "failed_assets", "design_margin_db")
+
+
+def load_real_network(model: NetworkModel, path: "str | Path") -> RealNetwork:
+    """The real network that differs from *model* by what the JSON file at *path* holds:
+
+        {"extra_loss_db": {"<fibre>": dB}, "failed_assets": ["<asset>"], "design_margin_db": dB}
+
+    Every key may be left out; see ``RealNetwork`` for their meaning. Raises StateFileError,
+    which names the file, on anything else in it."""
+    try:
+        return RealNetwork(model, **_start_differences(_read_json(path)))
+    except (ValueError, UnknownName) as exc:        # ValueError: also a file that is not JSON
+        raise StateFileError(f"real-network file {path}: {exc}") from exc
+
+
+def _start_differences(data: object) -> dict:
+    """Checked for its shape only, and no message repeats a value."""
+    if not isinstance(data, dict):
+        raise ValueError("it must hold a JSON object")
+    unknown = [key for key in data if key not in _START_KEYS]
+    if unknown:
+        raise ValueError(f"unknown keys {unknown}; known are {list(_START_KEYS)}")
+    if not isinstance(data.get("extra_loss_db", {}), dict):
+        raise ValueError("extra_loss_db must be an object of fibre names and dB")
+    failed = data.get("failed_assets", [])
+    if not isinstance(failed, list) or not all(isinstance(name, str) for name in failed):
+        raise ValueError("failed_assets must be a list of names")
+    return data

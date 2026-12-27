@@ -7,7 +7,7 @@ allow the optical layer to be used independently without loading IP modules.
 
 from typing import TYPE_CHECKING
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 _LAZY_IMPORTS = {
     "NetworkModel": (".model.network", "NetworkModel"),
@@ -31,6 +31,10 @@ _LAZY_IMPORTS = {
     "simulate_ip_routing": (".model.ip_routing", "simulate_ip_routing"),
     "validate_plan": (".model.validate", "validate_plan"),
     "SnapshotStore": (".model.snapshots", "SnapshotStore"),
+    "RealNetwork": (".model.real_network", "RealNetwork"),
+    "load_real_network": (".model.real_network", "load_real_network"),
+    "sync_failures": (".model.real_network", "sync_failures"),
+    "both_networks": (".model.real_network", "both_networks"),
 }
 
 __all__ = sorted(_LAZY_IMPORTS.keys())
@@ -62,6 +66,12 @@ if TYPE_CHECKING:
     from .model.ip_routing import simulate_ip_routing  # noqa: F401
     from .model.validate import validate_plan  # noqa: F401
     from .model.snapshots import SnapshotStore  # noqa: F401
+    from .model.real_network import (  # noqa: F401
+        RealNetwork,
+        load_real_network,
+        sync_failures,
+        both_networks,
+    )
 
 
 def __getattr__(name: str):
