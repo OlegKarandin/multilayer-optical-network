@@ -1,16 +1,24 @@
 """The sealed real network: what can be measured, what stays hidden, what reaches the model."""
+import json
 from dataclasses import fields
 
 import pytest
 
 from multilayer_optical_network.model.assets import Lightpath
-from multilayer_optical_network.model.ip_assets import Service
+from multilayer_optical_network.model.commit import commit_plan
+from multilayer_optical_network.model.ip_assets import IPLink, Service
+from multilayer_optical_network.model.plan import (
+    Plan, PlanError, ProvisionLightpath, RerouteService, SetModulationFormat, TeardownLightpath,
+)
 from multilayer_optical_network.model.qot_results import QoTResultStore
 from multilayer_optical_network.model.real_network import (
-    FailureSync, Measurement, RealNetwork, UnknownName, sync_failures,
+    FailureSync, Measurement, RealNetwork, UnknownName, both_networks, load_real_network,
+    sync_failures,
 )
+from multilayer_optical_network.model.snapshots import SnapshotStore
 from multilayer_optical_network.model.validate import recompute_if_possible
 from multilayer_optical_network.model.whatif import inject_failure
+from multilayer_optical_network.state_file import StateFileError
 from multilayer_optical_network.testing import _model_with_lightpath
 
 F = "east fiber A to ILA"
@@ -247,3 +255,126 @@ def test_sync_skips_what_the_model_does_not_have(model, store):
     real.fail(["lp2", F])
     assert sync_failures(model, real, store=store) == FailureSync((F,), (), ("lp2",))
     assert model.failed_assets() == {F}
+
+
+# ------------------------------------------------------------------ changes to both networks
+
+def new_lp(freq, lp_id="lp2", oms="oms-AZ", ip_link=None):
+    return ProvisionLightpath(Lightpath(lp_id, (oms,), "400G@7.1dB", freq), ip_link)
+
+
+def commit(model, store, real, *ops, **options):
+    return commit_plan(SnapshotStore(initial=model), Plan(ops), store_results=store,
+                       dry_run=False, confirm=True, actuator=both_networks(real), **options)
+
+
+def test_a_connection_lit_after_the_fault_reads_the_faulty_signal(real):
+    real.set_extra_loss({F: 10.0})
+    real.apply(new_lp(193.5e12))
+    assert real.measure(["lp2"])[0].gsnr_db < 17.0          # healthy: 18.9
+
+
+def test_a_connection_lit_over_a_cut_is_down(real):
+    real.fail([F])
+    real.apply(new_lp(193.5e12))
+    assert real.status().down_lightpaths == ("lp1", "lp2")
+
+
+# The return line too: a lightpath is two signals, one each way.
+@pytest.mark.parametrize("oms", ["oms-AZ", "oms-ZA"])
+def test_a_channel_in_use_is_refused(real, oms):
+    before = real.measure()
+    with pytest.raises(PlanError):
+        real.apply(new_lp(193.4e12, oms=oms))
+    assert real.measure() == before and [m.lightpath_id for m in before] == ["lp1"]
+
+
+def test_a_channel_outside_the_grid_is_refused(real):
+    """It could not be computed, and every lightpath after it would lose its reading."""
+    with pytest.raises(PlanError):
+        real.apply(new_lp(250e12))
+    assert [m.lightpath_id for m in real.measure()] == ["lp1"]
+
+
+def test_every_kind_of_step_reaches_the_real_network(real):
+    real.apply(SetModulationFormat("lp1", "800G@15.1dB"))
+    assert real.measure()[0].mode_id == "800G@15.1dB"
+    real.apply(new_lp(193.5e12, ip_link=IPLink("ip2", "R1", "R2", "lp2")))
+    real.apply(RerouteService("svc", ("ip2",)))
+    real.apply(TeardownLightpath("lp1"))
+    s = real.status()
+    assert ([u.ip_link_id for u in s.routing.utilizations], s.routing.dropped_services) == (["ip2"], ())
+
+
+def test_a_refused_step_changes_nothing_and_tells_no_loss(real):
+    real.set_extra_loss({F: 3.0})
+    before = real.measure()
+    for op in (TeardownLightpath("typo"), SetModulationFormat("lp1", "typo"),
+               RerouteService("svc", ("typo",)), new_lp(193.5e12, oms="typo"),
+               new_lp(193.5e12, ip_link=IPLink("ip1", "R1", "R2", "lp2"))):
+        with pytest.raises(PlanError) as e:
+            real.apply(op)
+        assert F not in str(e.value) and "edfa" not in str(e.value)
+    assert real.measure() == before
+
+
+def test_a_committed_plan_reaches_both(model, real, store):
+    r = commit(model, store, real, new_lp(193.5e12))
+    assert r.status == "committed" and "lp2" in model._lightpaths and len(real.measure()) == 2
+
+
+def test_a_step_the_real_network_refuses_is_in_neither(model, real, store):
+    real.apply(new_lp(193.5e12, "other"))
+    r = commit(model, store, real, new_lp(193.5e12))
+    assert r.status == "committed_with_failures" and "lp2" not in model._lightpaths
+    assert {m.lightpath_id for m in real.measure()} == {"lp1", "other"}
+
+
+def test_a_step_the_model_refuses_is_in_neither(model, real, store):
+    """The real network no longer has lp1, so it refuses the first step; the model then
+    still has lp1 and refuses the second, which the real network would accept."""
+    real.apply(TeardownLightpath("lp1"))
+    r = commit(model, store, real, TeardownLightpath("lp1"), new_lp(193.5e12, "lp1"),
+               dropped_tolerance_gbps=100.0)
+    assert (r.status, r.failed_ops) == ("committed_with_failures", 2)
+    assert real.measure() == ()
+    assert model.get_lightpath("lp1").center_freq_hz == 193.4e12
+
+
+# ------------------------------------------------------------------ start file
+
+def test_the_start_file(model, tmp_path):
+    path = tmp_path / "real.json"
+    path.write_text(json.dumps(
+        {"extra_loss_db": {F: 3.0}, "failed_assets": [], "design_margin_db": 0.5}))
+    assert gsnr(load_real_network(model, path)) == pytest.approx(18.377, abs=0.01)
+
+
+def test_the_start_file_can_hold_failures_and_a_margin(model, tmp_path):
+    path = tmp_path / "real.json"
+    path.write_text(json.dumps({"failed_assets": [F]}))
+    assert load_real_network(model, path).status().failed_assets == (F,)
+    path.write_text(json.dumps({"design_margin_db": 11.8}))
+    assert load_real_network(model, path).measure()[0].working is False
+
+
+def test_an_empty_start_file_changes_nothing(model, tmp_path):
+    path = tmp_path / "real.json"
+    path.write_text("{}")
+    real = load_real_network(model, path)
+    assert gsnr(real) == pytest.approx(model.get_qot_state("lp1").gsnr_db, abs=1e-9)
+    assert real.status().failed_assets == ()
+
+
+@pytest.mark.parametrize("bad", [
+    '{"extra_los_db": {}}', '{"extra_loss_db": {"typo": 1}}', '{"extra_loss_db": {"%s": -1}}' % F,
+    '[]', '{"extra_loss_db": []}', '{"extra_loss_db": {"%s": NaN}}' % F,
+    '{"failed_assets": ["typo"]}', '{"failed_assets": "A"}', '{"failed_assets": [["A"]]}',
+    '{"design_margin_db": "1"}', '{"extra_loss_db": ',
+])
+def test_a_wrong_start_file_is_refused(model, tmp_path, bad):
+    path = tmp_path / "real.json"
+    path.write_text(bad)
+    with pytest.raises(StateFileError) as e:
+        load_real_network(model, path)
+    assert str(path) in str(e.value)
