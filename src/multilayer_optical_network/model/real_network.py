@@ -10,6 +10,8 @@ That is why there is no way to get the network out. Nothing here returns the pri
 one of its records, or an answer computed from them that names a fibre with extra loss or
 the element that limits a signal. The signal details GNPy gives per element go to a store
 of this object only, and GNPy's own log messages, which name amplifiers, are held back.
+The networks GNPy builds for it are kept apart too: a what-if on the model that finds its
+network already built would tell that the guess is right, by its speed and its silence.
 Whoever adds a method keeps to this, also in error messages.
 """
 from __future__ import annotations
@@ -17,10 +19,11 @@ from __future__ import annotations
 import logging
 import math
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Container, Iterable, Iterator, Mapping, Optional, Tuple
 
+from ..gnpy_adapter.synthesize import NetworkCache, use_network_cache
 from ..state_file import StateFileError, _read_json
 from .assets import Lightpath
 from .commit import Actuator, full_actuator
@@ -73,8 +76,12 @@ def _check_names(kind: str, names: Iterable[str], known: Container[str]) -> None
 
 
 def _is_db(value: object) -> bool:
-    return (isinstance(value, (int, float)) and not isinstance(value, bool)
-            and math.isfinite(value) and value >= 0)
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value) and value >= 0
+    except OverflowError:               # an int too large for a float
+        return False
 
 
 @contextmanager
@@ -131,25 +138,24 @@ class RealNetwork:
     ) -> None:
         self._net = model.clone()
         self._results = QoTResultStore(max_results=512, ttl_seconds=600)
+        # One is enough: only a change of a loss needs another network.
+        self._gnpy_networks = NetworkCache(maxsize=1)
+        # A stored signal can differ from a computed one (a state file made by another
+        # version). Kept, it would jump at the first change that makes it stale, and so mark
+        # the lines that were touched. So all are computed here, at the first reading.
+        for lp_id in self._net._lightpaths:
+            self._net._outdate_qot(lp_id)
         if design_margin_db is not None:
-            self._set_design_margin(design_margin_db)
+            if not _is_db(design_margin_db):
+                raise ValueError("the design margin must be a finite number of dB, 0 or more")
+            self._net.design_margin_db = design_margin_db
         self.set_extra_loss(extra_loss_db or {})
         self.fail(failed_assets)
-
-    def _set_design_margin(self, design_margin_db: float) -> None:
-        if not _is_db(design_margin_db):
-            raise ValueError("the design margin must be a finite number of dB, 0 or more")
-        net = self._net
-        shift = net.design_margin_db - design_margin_db
-        net.design_margin_db = design_margin_db
-        for lp_id, state in list(net._qot_state.items()):
-            if math.isfinite(state.margin_db):
-                net.set_qot_state(lp_id, replace(state, margin_db=state.margin_db + shift))
 
     def _settle(self) -> None:
         """Compute the signals that changes have made stale. Changes only mark them, so many
         changes cost one computation, at the next reading."""
-        with _gnpy_silent():
+        with _gnpy_silent(), use_network_cache(self._gnpy_networks):
             recompute_if_possible(self._net, self._results)
 
     # ---------------------------------------------------------------- differences
@@ -157,8 +163,10 @@ class RealNetwork:
     def set_extra_loss(self, extra_loss_db: Mapping[str, float]) -> None:
         """Set the extra loss of these fibres in dB; the others keep theirs. Each value is
         the total, not a change: the same call twice does no more than once, and 0 takes the
-        extra loss away. The most is MAX_EXTRA_LOSS_DB (40 dB) per fibre; use ``fail`` for a
-        break. Raises UnknownName or BadLoss, and changes nothing, if one entry is wrong."""
+        extra loss away. It also replaces the extra loss that the records already hold for
+        the fibre, so to add to that, give the sum. The most is MAX_EXTRA_LOSS_DB (40 dB) per
+        fibre; use ``fail`` for a break. Raises UnknownName or BadLoss, and changes nothing,
+        if one entry is wrong."""
         net = self._net
         _check_names("fiber", extra_loss_db, net._fibers)
         bad = [name for name, loss in extra_loss_db.items()
@@ -291,7 +299,9 @@ def both_networks(real: RealNetwork) -> Actuator:
     """An actuator for ``commit_plan``: each step goes to the real network first and then to
     the model. A step that either of them refuses is in neither."""
     def actuator(model: NetworkModel, op: PlanOp) -> bool:
-        apply_op(model.clone(), op)     # raises if the model would refuse it afterwards
+        # Both raise if the model would refuse the step afterwards. A clone is never frozen.
+        model._check_mutable()
+        apply_op(model.clone(), op)
         real.apply(op)
         return full_actuator(model, op)
     return actuator

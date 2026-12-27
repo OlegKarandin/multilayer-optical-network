@@ -3,8 +3,10 @@ from __future__ import annotations
 import json
 import tempfile
 from collections import namedtuple, OrderedDict
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 from ..model.optical_network import OpticalNetworkModel
 from .bands import AMP_BAND, SI_BAND, TRANSCEIVER_BAND
@@ -70,7 +72,7 @@ def _physical_fingerprint(model: OpticalNetworkModel) -> tuple:
     return (fiber_types, amps, roadms, transceivers, fibers, oms)
 
 
-# Module-level cache of the synthesized GNPy network, keyed by the model's PHYSICAL
+# Cache of the synthesized GNPy network, keyed by the model's PHYSICAL
 # FINGERPRINT (a hashable tuple), not by object identity. validate_plan, commit_plan and
 # branch exploration all clone the model before mutating, and a plan that only touches
 # lightpaths, services or QoT leaves the clone's fingerprint equal to its parent's, so
@@ -79,26 +81,50 @@ def _physical_fingerprint(model: OpticalNetworkModel) -> tuple:
 # isn't reclaimed when a dropped clone goes out of scope. Not guarded for concurrent
 # access; the server is single-threaded.
 _CacheEntry = namedtuple("_CacheEntry", "equipment network design_gains")
-_NETWORK_CACHE_MAX = 32
-_NETWORK_CACHE: "OrderedDict[tuple, _CacheEntry]" = OrderedDict()
 
 
-def _network_cache_get(fingerprint: tuple) -> Optional[_CacheEntry]:
-    entry = _NETWORK_CACHE.get(fingerprint)
-    if entry is not None:
-        _NETWORK_CACHE.move_to_end(fingerprint)   # LRU
-    return entry
+class NetworkCache:
+    """The last *maxsize* networks that GNPy built, by physical fingerprint."""
+
+    def __init__(self, maxsize: int) -> None:
+        self._entries: "OrderedDict[tuple, _CacheEntry]" = OrderedDict()
+        self._maxsize = maxsize
+
+    def get(self, fingerprint: tuple) -> Optional[_CacheEntry]:
+        entry = self._entries.get(fingerprint)
+        if entry is not None:
+            self._entries.move_to_end(fingerprint)   # LRU
+        return entry
+
+    def put(self, fingerprint: tuple, entry: _CacheEntry) -> None:
+        self._entries[fingerprint] = entry
+        self._entries.move_to_end(fingerprint)
+        while len(self._entries) > self._maxsize:
+            self._entries.popitem(last=False)
+
+    def clear(self) -> None:
+        self._entries.clear()
 
 
-def _network_cache_put(fingerprint: tuple, entry: _CacheEntry) -> None:
-    _NETWORK_CACHE[fingerprint] = entry
-    _NETWORK_CACHE.move_to_end(fingerprint)
-    while len(_NETWORK_CACHE) > _NETWORK_CACHE_MAX:
-        _NETWORK_CACHE.popitem(last=False)
+_NETWORK_CACHE = NetworkCache(maxsize=32)       # the shared one
+_cache_in_use: "ContextVar[NetworkCache]" = ContextVar(
+    "gnpy_network_cache", default=_NETWORK_CACHE)
+
+
+@contextmanager
+def use_network_cache(cache: NetworkCache) -> Iterator[None]:
+    """Inside this block ``build_gnpy_network`` looks in *cache* and stores in it, and does
+    not touch the shared one. For a network whose content must stay hidden: whoever finds a
+    network already built learns that somebody has computed exactly the same fibres."""
+    token = _cache_in_use.set(cache)
+    try:
+        yield
+    finally:
+        _cache_in_use.reset(token)
 
 
 def clear_network_cache() -> None:
-    """Reset the module-level GNPy-network cache. Two unrelated callers whose models have
+    """Reset the shared GNPy-network cache. Two unrelated callers whose models have
     the same physical layer share a cache entry, so a test that must see a fresh
     synthesis (counting temp dirs or synthesis calls) calls this first. Production code
     never needs it for correctness."""
@@ -316,7 +342,8 @@ def build_gnpy_network(model: OpticalNetworkModel):
     from gnpy.tools.json_io import network_from_json
 
     fingerprint = _physical_fingerprint(model)
-    entry = _network_cache_get(fingerprint)
+    cache = _cache_in_use.get()
+    entry = cache.get(fingerprint)
     if entry is not None:
         _restore_design_gains(entry.network, entry.design_gains)
         return entry.equipment, entry.network
@@ -331,7 +358,7 @@ def build_gnpy_network(model: OpticalNetworkModel):
 
     entry = _CacheEntry(equipment=equipment, network=network,
                         design_gains=_snapshot_design_gains(network))
-    _network_cache_put(fingerprint, entry)
+    cache.put(fingerprint, entry)
     return equipment, network
 
 
