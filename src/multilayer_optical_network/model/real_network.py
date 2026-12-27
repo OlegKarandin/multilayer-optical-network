@@ -34,6 +34,13 @@ from .validate import recompute_if_possible
 from .whatif import inject_failure
 
 
+# More than this on one fibre is a break, for which there is ``RealNetwork.fail``. The signal
+# is gone far below it, and at about 50 dB GNPy stops with an error on a line with several
+# spans, which would leave other lightpaths without a result too. At 40 dB there is a result
+# even with every fibre of a ten-span line at it (measured).
+MAX_EXTRA_LOSS_DB = 40.0
+
+
 class UnknownName(KeyError):
     """The caller named something the network does not have. Nothing was changed."""
 
@@ -44,6 +51,19 @@ class UnknownName(KeyError):
 
     def __str__(self) -> str:
         return f"unknown {self.kind}: {list(self.names)}"
+
+
+class BadLoss(ValueError):
+    """An extra loss that is not a number from 0 to MAX_EXTRA_LOSS_DB. `names`: the fibres.
+    Nothing was changed."""
+
+    def __init__(self, names: Iterable[str]) -> None:
+        self.names = tuple(names)
+        super().__init__(self.names)
+
+    def __str__(self) -> str:
+        return (f"extra loss must be a number from 0 to {MAX_EXTRA_LOSS_DB:g} dB; for a break "
+                f"use a failure instead: {list(self.names)}")
 
 
 def _check_names(kind: str, names: Iterable[str], known: Container[str]) -> None:
@@ -84,9 +104,13 @@ class Measurement:
 @dataclass(frozen=True)
 class RealStatus:
     """What an operator sees without measuring. Extra loss is not in it: a fibre is listed
-    only when it has failed, and a lightpath whose signal is too weak is just down."""
+    only when it has failed, and a lightpath whose signal is too weak is just down.
+
+    A lightpath in `unread_lightpaths` could not be computed. It may be up or down, and
+    `routing` counts it as up, so with any name in there `routing` may miss lost traffic."""
     failed_assets: Tuple[str, ...]      # sorted
     down_lightpaths: Tuple[str, ...]    # sorted; cut, or the signal too weak
+    unread_lightpaths: Tuple[str, ...]  # sorted
     routing: IPRoutingResult
 
 
@@ -97,7 +121,7 @@ class RealNetwork:
     `extra_loss_db`: see ``set_extra_loss``. `failed_assets`: failed from the start, on top
     of those failed in the model. `design_margin_db`: what a signal needs above its mode's
     requirement to count as working; None keeps the model's. Raises UnknownName for a name
-    the network does not have and ValueError for a number that is negative or not finite."""
+    the network does not have, BadLoss for a wrong loss and ValueError for a wrong margin."""
 
     def __init__(
         self, model: NetworkModel, *,
@@ -133,13 +157,14 @@ class RealNetwork:
     def set_extra_loss(self, extra_loss_db: Mapping[str, float]) -> None:
         """Set the extra loss of these fibres in dB; the others keep theirs. Each value is
         the total, not a change: the same call twice does no more than once, and 0 takes the
-        extra loss away. Raises UnknownName or ValueError, and changes nothing, if one entry
-        is wrong."""
+        extra loss away. The most is MAX_EXTRA_LOSS_DB (40 dB) per fibre; use ``fail`` for a
+        break. Raises UnknownName or BadLoss, and changes nothing, if one entry is wrong."""
         net = self._net
         _check_names("fiber", extra_loss_db, net._fibers)
-        bad = [name for name, loss in extra_loss_db.items() if not _is_db(loss)]
+        bad = [name for name, loss in extra_loss_db.items()
+               if not _is_db(loss) or loss > MAX_EXTRA_LOSS_DB]
         if bad:
-            raise ValueError(f"extra loss must be a finite number of dB, 0 or more: {bad}")
+            raise BadLoss(bad)
         for fiber_id, loss in extra_loss_db.items():
             present = net.get_fiber(fiber_id).extra_loss_db
             if loss == present:
@@ -233,6 +258,7 @@ class RealNetwork:
             failed_assets=tuple(sorted(net.failed_assets())),
             down_lightpaths=tuple(sorted(
                 lp_id for lp_id, state in net._qot_state.items() if not state.mode_feasible)),
+            unread_lightpaths=tuple(sorted(net._lightpaths.keys() - net._qot_state.keys())),
             routing=simulate_ip_routing(net))
 
 
@@ -283,7 +309,7 @@ def load_real_network(model: NetworkModel, path: "str | Path") -> RealNetwork:
     which names the file, on anything else in it."""
     try:
         return RealNetwork(model, **_start_differences(_read_json(path)))
-    except (ValueError, UnknownName) as exc:        # ValueError: also a file that is not JSON
+    except (ValueError, UnknownName) as exc:    # ValueError: BadLoss, or not JSON
         raise StateFileError(f"real-network file {path}: {exc}") from exc
 
 

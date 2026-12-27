@@ -4,6 +4,7 @@ from dataclasses import fields
 
 import pytest
 
+from multilayer_optical_network.gnpy_adapter import adapter
 from multilayer_optical_network.model.assets import Lightpath
 from multilayer_optical_network.model.commit import commit_plan
 from multilayer_optical_network.model.ip_assets import IPLink, Service
@@ -12,8 +13,8 @@ from multilayer_optical_network.model.plan import (
 )
 from multilayer_optical_network.model.qot_results import QoTResultStore
 from multilayer_optical_network.model.real_network import (
-    FailureSync, Measurement, RealNetwork, UnknownName, both_networks, load_real_network,
-    sync_failures,
+    MAX_EXTRA_LOSS_DB, BadLoss, FailureSync, Measurement, RealNetwork, UnknownName,
+    both_networks, load_real_network, sync_failures,
 )
 from multilayer_optical_network.model.snapshots import SnapshotStore
 from multilayer_optical_network.model.validate import recompute_if_possible
@@ -103,7 +104,7 @@ def test_a_wrong_design_margin_is_refused(model, bad):
 
 @pytest.mark.parametrize("bad", [
     {F: 3.0, "typo": 1.0}, {F: 3.0, G: -1.0}, {F: 3.0, G: float("nan")},
-    {F: 3.0, G: float("inf")}, {F: 3.0, G: "1"},
+    {F: 3.0, G: float("inf")}, {F: 3.0, G: "1"}, {F: 3.0, G: 40.1},
 ])
 def test_one_wrong_entry_changes_nothing(model, bad):
     real = RealNetwork(model)
@@ -111,6 +112,27 @@ def test_one_wrong_entry_changes_nothing(model, bad):
     with pytest.raises((UnknownName, ValueError)):
         real.set_extra_loss(bad)
     assert gsnr(real) == healthy
+
+
+def test_a_wrong_loss_is_named(real):
+    with pytest.raises(BadLoss) as e:
+        real.set_extra_loss({F: 3.0, G: -1.0})
+    assert e.value.names == (G,) and isinstance(e.value, ValueError)
+    assert G in str(e.value) and F not in str(e.value)
+
+
+def test_a_loss_like_a_break_is_refused_and_the_message_says_what_to_do(real):
+    with pytest.raises(BadLoss, match="failure"):
+        real.set_extra_loss({F: MAX_EXTRA_LOSS_DB + 0.1})
+
+
+@pytest.mark.parametrize("fibres", [[F], [G], [F, G]])
+def test_the_highest_loss_still_gives_a_result(model, fibres):
+    """Above about 50 dB GNPy stops with an error on a line with several spans."""
+    real = RealNetwork(model, extra_loss_db=dict.fromkeys(fibres, MAX_EXTRA_LOSS_DB))
+    m = real.measure()[0]
+    assert m.gsnr_db < 0 and m.working is False
+    assert (real.status().down_lightpaths, real.status().unread_lightpaths) == (("lp1",), ())
 
 
 def test_an_unknown_fibre_is_named(model):
@@ -216,6 +238,21 @@ def test_repairing_an_unknown_asset_changes_nothing(real):
 def test_a_site_is_failed_and_repaired_as_its_roadm(real):
     assert real.fail(["A"]) == ("roadm_A",)
     assert real.repair(["A"]) == ("roadm_A",) and real.status().failed_assets == ()
+
+
+def test_a_signal_without_a_result_is_listed_as_unread(real, monkeypatch):
+    def fails(**_):
+        raise ValueError("math domain error")
+    real.apply(new_lp(193.5e12))
+    monkeypatch.setattr(adapter, "gated_qot", fails)
+    s = real.status()
+    assert (s.unread_lightpaths, s.down_lightpaths) == (("lp1", "lp2"), ())
+    assert [(m.gsnr_db, m.working) for m in real.measure()] == [(None, None)] * 2
+
+
+def test_a_cut_lightpath_counts_as_down_not_as_unread(real):
+    real.fail([F])
+    assert real.status().unread_lightpaths == ()
 
 
 # ------------------------------------------------------------------ telling the model
@@ -370,7 +407,7 @@ def test_an_empty_start_file_changes_nothing(model, tmp_path):
     '{"extra_los_db": {}}', '{"extra_loss_db": {"typo": 1}}', '{"extra_loss_db": {"%s": -1}}' % F,
     '[]', '{"extra_loss_db": []}', '{"extra_loss_db": {"%s": NaN}}' % F,
     '{"failed_assets": ["typo"]}', '{"failed_assets": "A"}', '{"failed_assets": [["A"]]}',
-    '{"design_margin_db": "1"}', '{"extra_loss_db": ',
+    '{"extra_loss_db": {"%s": 60}}' % F, '{"design_margin_db": "1"}', '{"extra_loss_db": ',
 ])
 def test_a_wrong_start_file_is_refused(model, tmp_path, bad):
     path = tmp_path / "real.json"
