@@ -3,11 +3,14 @@ from dataclasses import fields
 
 import pytest
 
+from multilayer_optical_network.model.assets import Lightpath
+from multilayer_optical_network.model.ip_assets import Service
 from multilayer_optical_network.model.qot_results import QoTResultStore
 from multilayer_optical_network.model.real_network import (
-    Measurement, RealNetwork, UnknownName,
+    FailureSync, Measurement, RealNetwork, UnknownName, sync_failures,
 )
 from multilayer_optical_network.model.validate import recompute_if_possible
+from multilayer_optical_network.model.whatif import inject_failure
 from multilayer_optical_network.testing import _model_with_lightpath
 
 F = "east fiber A to ILA"
@@ -22,8 +25,14 @@ def store():
 @pytest.fixture
 def model(store):
     m = _model_with_lightpath()
+    m.add_service(Service("svc", "R1", "R2", 100.0, working_path=("ip1",)))
     recompute_if_possible(m, store)
     return m
+
+
+@pytest.fixture
+def real(model):
+    return RealNetwork(model)
 
 
 def gsnr(real):
@@ -120,8 +129,9 @@ def test_an_unknown_lightpath_is_named(model):
 
 
 def test_no_log_line_tells_where_the_loss_is(model, caplog):
-    """GNPy warns about an amplifier that has to make up for a high loss, by its name."""
-    real = RealNetwork(model, extra_loss_db={F: 20.0})
+    """GNPy warns about an amplifier that has to make up for a high loss, by its name.
+    Once per network it has not seen, so this loss is used in no other test."""
+    real = RealNetwork(model, extra_loss_db={F: 21.7})
     gsnr(real)
     assert "edfa" not in caplog.text and "gain" not in caplog.text
 
@@ -129,3 +139,111 @@ def test_no_log_line_tells_where_the_loss_is(model, caplog):
 def test_its_repr_tells_nothing(model):
     real = RealNetwork(model, extra_loss_db={F: 3.0})
     assert F not in repr(real) and "3.0" not in repr(real)
+
+
+# ------------------------------------------------------------------ cuts, repairs, status
+
+def test_a_cut_takes_the_connection_down_and_is_visible(real):
+    assert real.fail([F]) == (F,)
+    s = real.status()
+    assert (s.failed_assets, s.down_lightpaths) == ((F,), ("lp1",))
+    assert [d.service_id for d in s.routing.dropped_services] == ["svc"]
+    assert (real.measure()[0].gsnr_db, real.measure()[0].working) == (None, False)
+
+
+def test_a_healthy_network_has_nothing_down(real):
+    s = real.status()
+    assert (s.failed_assets, s.down_lightpaths, s.routing.dropped_services) == ((), (), ())
+
+
+def test_hidden_loss_shows_as_a_down_connection_only(real):
+    real.set_extra_loss({F: 30.0})
+    s = real.status()
+    assert (s.failed_assets, s.down_lightpaths) == ((), ("lp1",))
+    assert [d.service_id for d in s.routing.dropped_services] == ["svc"]
+    assert F not in repr(s) and "edfa" not in repr(s)
+
+
+def test_a_mended_cut_leaves_the_hidden_loss(real):
+    real.set_extra_loss({F: 3.0})
+    weak = gsnr(real)
+    real.fail([F])
+    assert real.repair([F]) == (F,)
+    assert gsnr(real) == pytest.approx(weak, abs=1e-9)
+
+
+def test_a_loss_set_during_a_cut_is_there_after_the_repair(real, model):
+    real.fail([F])
+    real.set_extra_loss({F: 3.0})
+    assert gsnr(real) is None
+    real.repair([F])
+    assert gsnr(real) == pytest.approx(gsnr(RealNetwork(model, extra_loss_db={F: 3.0})), abs=1e-9)
+
+
+def test_failing_an_unknown_asset_changes_nothing(real):
+    with pytest.raises(UnknownName) as e:
+        real.fail([F, "typo"])
+    assert (e.value.kind, e.value.names) == ("asset", ("typo",))
+    assert real.status().failed_assets == ()
+
+
+def test_repairing_what_is_not_failed_changes_nothing(real):
+    real.fail([F])
+    assert real.repair([G]) == () and real.status().failed_assets == (F,)
+
+
+def test_repairing_nothing_changes_nothing(real):
+    real.fail([F])
+    assert real.repair([]) == () and real.status().failed_assets == (F,)
+
+
+def test_repairing_an_unknown_asset_changes_nothing(real):
+    real.fail([F])
+    with pytest.raises(UnknownName) as e:
+        real.repair([F, "typo"])
+    assert (e.value.kind, e.value.names) == ("asset", ("typo",))
+    assert real.status().failed_assets == (F,)
+
+
+def test_a_site_is_failed_and_repaired_as_its_roadm(real):
+    assert real.fail(["A"]) == ("roadm_A",)
+    assert real.repair(["A"]) == ("roadm_A",) and real.status().failed_assets == ()
+
+
+# ------------------------------------------------------------------ telling the model
+
+def test_sync_copies_cuts_and_repairs_but_no_loss(model, real, store):
+    real.set_extra_loss({G: 3.0})
+    real.fail([F])
+    assert sync_failures(model, real, store=store) == FailureSync((F,), (), ())
+    assert model.failed_assets() == {F} and model._fibers[G].extra_loss_db == 0.0
+    assert model.ip_link_capacity_gbps("ip1") == 0.0
+    real.repair([F])
+    assert sync_failures(model, real, store=store).cleared == (F,)
+    assert model.failed_assets() == frozenset()
+    assert model.get_qot_state("lp1").gsnr_db == pytest.approx(18.858, abs=0.01)
+
+
+def test_sync_with_nothing_new_keeps_a_shared_old_failure(model, store):
+    inject_failure(model, (F,))
+    real = RealNetwork(model)
+    assert sync_failures(model, real, store=store) == FailureSync((), (), ())
+    assert model.failed_assets() == {F}
+
+
+def test_sync_clears_one_failure_and_adds_another(model, store):
+    inject_failure(model, (F,))
+    real = RealNetwork(model)
+    real.repair([F])
+    real.fail([G])
+    assert sync_failures(model, real, store=store) == FailureSync((G,), (F,), ())
+    assert model.failed_assets() == {G}
+
+
+def test_sync_skips_what_the_model_does_not_have(model, store):
+    larger = model.clone()
+    larger.add_lightpath(Lightpath("lp2", ("oms-AZ",), "400G@7.1dB", 193.5e12))
+    real = RealNetwork(larger)
+    real.fail(["lp2", F])
+    assert sync_failures(model, real, store=store) == FailureSync((F,), (), ("lp2",))
+    assert model.failed_assets() == {F}

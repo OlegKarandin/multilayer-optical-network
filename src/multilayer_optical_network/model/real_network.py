@@ -20,6 +20,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Container, Iterable, Iterator, Mapping, Optional, Tuple
 
+from .ip_routing import IPRoutingResult, simulate_ip_routing
 from .network import NetworkModel
 from .qot_results import QoTResultStore
 from .validate import recompute_if_possible
@@ -73,6 +74,15 @@ class Measurement:
     working: Optional[bool]
 
 
+@dataclass(frozen=True)
+class RealStatus:
+    """What an operator sees without measuring. Extra loss is not in it: a fibre is listed
+    only when it has failed, and a lightpath whose signal is too weak is just down."""
+    failed_assets: Tuple[str, ...]      # sorted
+    down_lightpaths: Tuple[str, ...]    # sorted; cut, or the signal too weak
+    routing: IPRoutingResult
+
+
 class RealNetwork:
     """A sealed copy of *model* with differences of its own; later changes to either do not
     reach the other.
@@ -93,7 +103,7 @@ class RealNetwork:
         if design_margin_db is not None:
             self._set_design_margin(design_margin_db)
         self.set_extra_loss(extra_loss_db or {})
-        self._fail(failed_assets)
+        self.fail(failed_assets)
 
     def _set_design_margin(self, design_margin_db: float) -> None:
         if not _is_db(design_margin_db):
@@ -132,14 +142,30 @@ class RealNetwork:
                 net.apply_loss_delta(fiber_id, -present)
             net.apply_loss_delta(fiber_id, loss)
 
-    def _fail(self, asset_ids: Iterable[str]) -> Tuple[str, ...]:
-        net, asset_ids = self._net, tuple(asset_ids)
-        unknown = [a for a in dict.fromkeys(asset_ids)
-                   if not net._can_fail(net._failure_name(a))]
+    def _failure_names(self, asset_ids: Iterable[str]) -> Tuple[str, ...]:
+        """The names as they fail: a site stands for its ROADM."""
+        net = self._net
+        names = {a: net._failure_name(a) for a in asset_ids}
+        unknown = [a for a, name in names.items() if not net._can_fail(name)]
         if unknown:
             raise UnknownName("asset", unknown)
+        return tuple(dict.fromkeys(names.values()))
+
+    def fail(self, asset_ids: Iterable[str]) -> Tuple[str, ...]:
+        """Cut or switch off these assets (fibres, amplifiers, ROADMs, OMS, lightpaths, IP
+        links or sites) and return their names, a site as its ROADM. Every lightpath that
+        needs one of them goes down. Raises UnknownName, and then nothing has failed."""
         # Not mark_failed: that alone takes no lightpath down.
-        return inject_failure(net, asset_ids).failed_assets
+        return inject_failure(self._net, self._failure_names(asset_ids)).failed_assets
+
+    def repair(self, asset_ids: Iterable[str]) -> Tuple[str, ...]:
+        """Mend these assets and return the names of those that had failed; for the others
+        nothing changes. Extra loss stays. Raises UnknownName, and then nothing is mended."""
+        mended = tuple(name for name in self._failure_names(asset_ids)
+                       if self._net.is_failed(name))
+        if mended:                      # clear_failed(()) would mend everything
+            self._net.clear_failed(mended)
+        return mended
 
     # ---------------------------------------------------------------- readings
 
@@ -161,3 +187,38 @@ class RealNetwork:
         return Measurement(lp_id, mode_id,
                            gsnr_db=state.gsnr_db if math.isfinite(state.gsnr_db) else None,
                            working=state.mode_feasible)
+
+    def status(self) -> RealStatus:
+        """What has failed, what is down, and which traffic is lost."""
+        self._settle()
+        net = self._net
+        return RealStatus(
+            failed_assets=tuple(sorted(net.failed_assets())),
+            down_lightpaths=tuple(sorted(
+                lp_id for lp_id, state in net._qot_state.items() if not state.mode_feasible)),
+            routing=simulate_ip_routing(net))
+
+
+@dataclass(frozen=True)
+class FailureSync:
+    """All sorted. `skipped`: failed in the real network, unknown to the model."""
+    added: Tuple[str, ...]
+    cleared: Tuple[str, ...]
+    skipped: Tuple[str, ...]
+
+
+def sync_failures(
+    model: NetworkModel, real: RealNetwork, *, store: QoTResultStore,
+) -> FailureSync:
+    """Make the model's failed assets those of the real network, and compute the model's
+    signals again. Only what ``RealNetwork.status`` shows is passed on, so no extra loss."""
+    there, here = real._net.failed_assets(), model.failed_assets()
+    new = sorted(there - here)
+    added = tuple(name for name in new if model._can_fail(name))
+    cleared = tuple(sorted(here - there))
+    if cleared:                         # clear_failed(()) would clear everything
+        model.clear_failed(cleared)
+    if added:
+        inject_failure(model, added)
+    recompute_if_possible(model, store)
+    return FailureSync(added, cleared, tuple(name for name in new if name not in added))
