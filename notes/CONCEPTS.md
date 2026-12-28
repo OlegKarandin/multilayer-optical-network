@@ -201,6 +201,14 @@ a failing sequence down to the few steps that matter.
 **Example:** light a lightpath, fail it, ask for a new route: every option cost "infinity".
 **Where:** `tests/random_operations.py`; a short version runs with the tests.
 
+## Real network
+**What it is:** a sealed second network next to the model, which starts as a copy of it plus differences the model does
+not show (extra loss, failures, another design margin). It can be measured and changed, never looked into.
+**Example:** with 3 dB of hidden loss on one fibre of the two-span test network, the real network reads 18.38 dB where the
+model says 18.86 dB (measured in the tests). Nothing it returns names the fibre. At most 40 dB per fibre: a break is a
+failure. A signal that could not be computed is listed as unread, never as healthy.
+**Where:** `RealNetwork`, `sync_failures`, `both_networks` and `load_real_network` in `model/real_network.py`.
+
 ## Risk group (dynamic)
 **What it is:** a list of assets that may fail together, defined at run time. This repo never knows why.
 Names the model does not know are accepted and ignored, because the caller may keep its own list of assets.
