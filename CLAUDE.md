@@ -80,6 +80,7 @@ src/multilayer_optical_network/
     ip_routing.py, objective.py simulate_ip_routing, evaluate_objective
     whatif.py                   threshold sweep, inject_degradation / inject_failure, sensitivity
     plan.py, validate.py, commit.py, violations.py
+    real_network.py             RealNetwork: sealed copy with hidden differences; no way to get it out
     self_check.py, self_check_ip.py   the model tests its own consistency (off by default)
     topology_import.py, optical_topology_import.py, traffic.py, scenario.py
   gnpy_adapter/
@@ -160,6 +161,9 @@ couplings directly. Any change touching modes, lightpaths or grooming needs one.
   clones share hits and a mutated amp/fiber misses naturally. Keep it that way:
   no invalidation hooks. `recompute_qot_under_loading(only_missing=True)` is how
   incremental recomputes stay cheap.
+  Exception: `RealNetwork` computes with a network cache of its own
+  (`use_network_cache`). In a shared one, a what-if that guesses the hidden loss
+  would be faster and log nothing, which confirms the guess.
 - **The GN model is quasi-static.** It cannot certify the switching instant of a
   make-before-break (EDFA transients). Validation covers every quasi-static
   intermediate state, and the docs must say the transient window is uncovered.

@@ -1,6 +1,6 @@
 # State: multilayer-optical-network (the simulator)
 
-_Updated 2026-12-16. Rewrite this file as things change; keep it under ~60 lines._
+_Updated 2026-12-28. Rewrite this file as things change; keep it under ~60 lines._
 
 ## What this project is
 Can one consistent model answer questions that cross the IP layer and the optical layer, such as "does this
@@ -14,6 +14,8 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
 ```
 
 ## Now
+- Version 0.4.0 (2026-12-28). New: the real network (`model/real_network.py`), a sealed second network with hidden
+  losses and failures that can be measured and changed but not looked into. Nothing else changed in how results are calculated.
 - Version 0.3.0 (2026-12-16). New since 0.2.3: fixes for the 13 reviewed bugs and 24 later ones, the self-check
   mode (the model tests its own consistency), two-way lightpaths, the random-operation hunt, the comparison with GNPy
   run directly (they agree to 0.0001 dB), one IP link per lightpath, mixed symbol rates, the brute-force route test, the notes.
@@ -22,7 +24,7 @@ multilayer-optical-network       THIS repo (local folder: multilayer-optical-mcp
   refused; a failed `inject_degradation` changes nothing; `protection_pending` has a test.
 - Known and not fixed: a network built by hand without a wavelength grid accepts a frequency between two channels
   (loaded networks have the grid).
-- The server runs on 0.3.0 (pushed 2026-12-16). The storm client stays on v0.2.3, pinned to server commit `4a53150`.
+- The server moves to 0.4.0 with this release. The storm client is on 0.3.0, pinned to server commit `50f5b56`.
 - The local folder still has the old name: close everything in it, then run `rename-simulator-folder.ps1` one level up.
 
 ## Next
@@ -33,8 +35,8 @@ Not scheduled: keeping the routing graph between calls (9% of a repeated call, m
 1. Give `german_17` shared-risk groups (SRLGs)? It has none; they would have to be invented or sourced.
 
 ## How to run and check (all with `conda run -n multilayer-optical-mcp python -m ...`)
-- `pytest tests/`: 1095 passed, 2 skipped, 70-100 s (measured 2026-12-16). Tests import this checkout's `src/`; scripts need `PYTHONPATH=src`.
-  2 skipped tests build with real GNPy: `OPTICAL_NET_RUN_GNPY_E2E=1` (passed 2026-12-16). GitHub never runs them, and
+- `pytest tests/`: 1179 passed, 2 skipped, 100 s (measured 2026-12-28). Tests import this checkout's `src/`; scripts need `PYTHONPATH=src`.
+  2 skipped tests build with real GNPy: `OPTICAL_NET_RUN_GNPY_E2E=1` (passed 2026-12-28). GitHub never runs them, and
   one is the only check of the 0.23 dB error bound.
 - Longer hunts: `tests.random_operations 0 300 40 --slots 4` (4 minutes);
   `tests.model.test_routes_against_brute_force 1000 5000` (2.5 minutes; nothing found).
